@@ -14,6 +14,7 @@
 - ~~[x] **BOT-006:** Implement 6-digit code pairing (`LINK <code>`) for linking non-phone authenticated users~~
 - ~~[x] **BOT-007:** Implement conversational balance and monthly spending summary query handlers~~
 - ~~[x] **BOT-008:** Multi-Line Transaction Parsing & Interactive Confirmation: Parse 1 or more lines in a single WhatsApp message into individual transactions, calculate additions/totals, present a review prompt, and require user confirmation (Yes/No) before saving to the database~~
+- ~~[x] **BOT-013:** Reply clearly when a `LINK <code>` targets a number already linked to another account (`phone_in_use`, needs Platform migration `0005`)~~
 
 ---
 

@@ -63,6 +63,13 @@ export async function linkPhoneNumberWithCode(
       };
     }
 
+    if (data?.status === "phone_in_use") {
+      return {
+        success: false,
+        message: "⚠️ This WhatsApp number is already linked to another Moniilog account. Unlink it there first (Settings → Link WhatsApp), then try again."
+      };
+    }
+
     return {
       success: false,
       message: "⚠️ Invalid link code. Check the 6-digit code in the Moniilog app (Settings → Link WhatsApp)."
