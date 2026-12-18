@@ -24,5 +24,7 @@
 ---
 
 ## 3. Proposed Upcoming Tasks (Pending Approval)
-- [ ] **BOT-011: 24/7 Cloud Deployment**: Dockerize and deploy bot container to Railway, Render, or VPS for uninterrupted uptime.
+- [ ] **BOT-011: 24/7 Cloud Deployment**: Run the bot as a free Supabase Edge Function (`whatsapp-webhook`) with pending confirmations stored in Supabase (Platform migration 0006). Code done; deploy steps in README.
+- [ ] **BOT-013: Gemini Free-Form Messages**: Send every non-command message to Gemini so sentences like "500 francs for transport, received 5,000 for business" become separate entries, confirmed with YES/NO before saving. Falls back to the rule parser when Gemini is off.
+- [ ] **BOT-014: WhatsApp Voice Notes & Receipt Photos**: Download audio/image media from the Meta Graph API so the existing Gemini voice/receipt parsing actually runs.
 - [ ] **BOT-012: Multi-Currency Message Parsing**: Detect and parse multiple currency symbols/codes in incoming messages.

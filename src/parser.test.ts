@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanLinePrefix, parseMessage, parseMultiLineMessage } from "./parser";
-import type { LogCommand } from "./types";
+import { cleanLinePrefix, parseMessage, parseMultiLineMessage } from "./parser.ts";
+import type { LogCommand } from "./types.ts";
 
 const NOW = new Date(2026, 6, 19, 10, 0, 0); // 19 Jul 2026, local
 

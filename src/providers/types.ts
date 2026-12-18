@@ -1,6 +1,5 @@
-import type { Response } from "express";
-import type { ProviderName } from "../config";
-import type { InboundMessage } from "../handler";
+import type { ProviderName } from "../config.ts";
+import type { InboundMessage } from "../handler.ts";
 
 export interface SignatureInput {
   rawBody: string;
@@ -22,6 +21,13 @@ export interface OutboundReply {
   text: string;
 }
 
+/** Framework-neutral HTTP answer to the webhook call (Express or Deno.serve). */
+export interface HttpReply {
+  status: number;
+  body: string;
+  contentType?: string;
+}
+
 export interface WhatsAppProvider {
   readonly name: ProviderName;
 
@@ -39,8 +45,8 @@ export interface WhatsAppProvider {
   parseInbound(input: ParseInput): InboundMessage[];
 
   /**
-   * Deliver replies for the current inbound request and finish the HTTP response.
-   * Twilio writes TwiML into `res`; Meta calls the Graph API then returns 200.
+   * Deliver replies for the current inbound request and build the HTTP answer.
+   * Twilio returns TwiML in the body; Meta calls the Graph API then answers 200.
    */
-  sendReplies(replies: OutboundReply[], res: Response): Promise<void>;
+  sendReplies(replies: OutboundReply[]): Promise<HttpReply>;
 }

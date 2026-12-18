@@ -1,8 +1,14 @@
-import { executeCommand } from "./commands";
-import { linkPhoneNumberWithCode, resolveUid, toE164 } from "./identity";
-import { computeBalance, createTransaction, getCurrency } from "./ledger";
-import { parseMessage, parseMultiLineMessage } from "./parser";
-import { parseReceiptImage, parseVoiceNote } from "./gemini";
+import type { Buffer } from "node:buffer";
+import { executeCommand } from "./commands.ts";
+import { linkPhoneNumberWithCode, resolveUid, toE164 } from "./identity.ts";
+import { computeBalance, createTransaction, getCurrency } from "./ledger.ts";
+import { parseMessage, parseMultiLineMessage } from "./parser.ts";
+import {
+  parseReceiptImage,
+  parseTextTransactions,
+  parseVoiceNote,
+  type ParsedTextTransaction
+} from "./gemini.ts";
 import {
   clearPendingConfirmation,
   formatConfirmationPrompt,
@@ -12,8 +18,8 @@ import {
   isConfirmToken,
   setPendingConfirmation,
   stageTransactions
-} from "./confirmation";
-import type { LogCommand } from "./types";
+} from "./confirmation.ts";
+import type { LogCommand } from "./types.ts";
 
 export interface InboundMessage {
   from: string;
@@ -62,7 +68,7 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
         description: receipt.note || "Receipt expense"
       };
       const staged = await stageTransactions(uid, currency, [logCmd]);
-      setPendingConfirmation(uid, {
+      await setPendingConfirmation(uid, {
         transactions: staged,
         currency,
         createdAt: Date.now()
@@ -91,7 +97,7 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
           description: voice.note ?? "Voice note transaction"
         };
         const staged = await stageTransactions(uid, currency, [logCmd]);
-        setPendingConfirmation(uid, {
+        await setPendingConfirmation(uid, {
           transactions: staged,
           currency,
           createdAt: Date.now()
@@ -101,12 +107,12 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     }
 
     // 3. Check Pending Confirmation
-    const pending = getPendingConfirmation(uid);
+    const pending = await getPendingConfirmation(uid);
 
     if (pending) {
       // 3a. User Confirmed
       if (isConfirmToken(rawText)) {
-        clearPendingConfirmation(uid);
+        await clearPendingConfirmation(uid);
         for (const tx of pending.transactions) {
           await createTransaction(uid, {
             type: tx.type,
@@ -123,7 +129,7 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
 
       // 3b. User Cancelled
       if (isCancelToken(rawText)) {
-        clearPendingConfirmation(uid);
+        await clearPendingConfirmation(uid);
         return "❌ *Transaction cancelled.* Nothing was saved.";
       }
 
@@ -144,6 +150,19 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     // 4. Process Multi-Line or Single Text Message
     const parsed = parseMultiLineMessage(rawText);
 
+    // 4a. Anything that isn't a plain command (balance, undo, edit…) goes to
+    // Gemini first, so natural sentences with several entries are split
+    // correctly. If Gemini is off or fails, the rule parser's result is used.
+    const isPlainCommand = parsed.kind === "command" && parsed.command.kind !== "unknown";
+    if (!isPlainCommand && rawText) {
+      const aiEntries = await parseTextTransactions(rawText);
+      if (aiEntries && aiEntries.length > 0) {
+        const staged = await stageTransactions(uid, currency, aiEntries.map(toLogCommand));
+        await setPendingConfirmation(uid, { transactions: staged, currency, createdAt: Date.now() });
+        return formatConfirmationPrompt(staged, currency, { replaced: !!pending });
+      }
+    }
+
     if (parsed.kind === "error") {
       return parsed.message;
     }
@@ -151,7 +170,7 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     if (parsed.kind === "batch_log") {
       const staged = await stageTransactions(uid, currency, parsed.commands);
       const hadPrevious = !!pending;
-      setPendingConfirmation(uid, {
+      await setPendingConfirmation(uid, {
         transactions: staged,
         currency,
         createdAt: Date.now()
@@ -176,6 +195,19 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     console.error(`Failed handling message from ${e164}`, error);
     return "⚠️ Something went wrong on our side. Please try again in a moment.";
   }
+}
+
+export function toLogCommand(entry: ParsedTextTransaction): LogCommand {
+  return {
+    kind: "log",
+    type: entry.type,
+    amount: entry.amount,
+    categoryId: entry.categoryId,
+    categoryToken: entry.categoryWord,
+    accountHint: null,
+    transactionDate: entry.date ? `${entry.date}T12:00:00.000Z` : new Date().toISOString(),
+    description: entry.note
+  };
 }
 
 function unlinkedText(e164: string): string {

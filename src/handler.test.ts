@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetPendingStore } from "./confirmation";
-import { handleMessage } from "./handler";
+import { resetPendingStore } from "./confirmation.ts";
+import { handleMessage } from "./handler.ts";
 
-vi.mock("./identity", () => ({
+vi.mock("./identity.ts", () => ({
   toE164: (phone: string) => phone,
   resolveUid: vi.fn(async (phone: string) => {
     if (phone === "+237699999999") return "mock-user-1";
@@ -14,7 +14,7 @@ vi.mock("./identity", () => ({
 const mockTransactions: any[] = [];
 let mockBalance = 100000;
 
-vi.mock("./ledger", () => ({
+vi.mock("./ledger.ts", () => ({
   getCurrency: vi.fn(async () => "XAF"),
   resolveAccountId: vi.fn(async () => "acc-cash"),
   resolveCategoryId: vi.fn(async (_uid, input) => {

@@ -1,7 +1,16 @@
-import "dotenv/config";
+import process from "node:process";
+
+// Works on Node (process.env, loaded from .env by server.ts) and on Supabase
+// Edge Functions / Deno (Deno.env), so the same modules run in both places.
+declare const Deno: { env: { get(name: string): string | undefined } } | undefined;
+
+function readEnv(name: string): string | undefined {
+  if (typeof Deno !== "undefined") return Deno.env.get(name);
+  return process.env[name];
+}
 
 function optional(name: string): string | undefined {
-  const value = process.env[name];
+  const value = readEnv(name);
   return value && value.trim().length > 0 ? value.trim() : undefined;
 }
 
@@ -31,6 +40,12 @@ export const config = {
   provider: providerName(),
   defaultCurrency: optional("DEFAULT_CURRENCY") ?? "XAF",
   geminiApiKey: optional("GEMINI_API_KEY"),
+  geminiModel: optional("GEMINI_MODEL") ?? "gemini-2.5-flash",
+  // Where unconfirmed transactions wait for YES/NO. "supabase" survives restarts
+  // and serverless cold starts (needs migration 0006); "memory" is for tests.
+  pendingStore: (optional("PENDING_STORE") ?? (optional("SUPABASE_URL") ? "supabase" : "memory")) as
+    | "supabase"
+    | "memory",
   supabase: {
     url: optional("SUPABASE_URL") ?? "",
     serviceRoleKey: optional("SUPABASE_SERVICE_ROLE_KEY") ?? ""

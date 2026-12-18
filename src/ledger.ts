@@ -1,14 +1,14 @@
-import { supabase } from "./supabase";
-import { config } from "./config";
-import { normalizeText, nowIso, periodBounds } from "./format";
-import { categorySeedName, matchAccountHint } from "./vocab";
+import { supabase } from "./supabase.ts";
+import { config } from "./config.ts";
+import { normalizeText, nowIso, periodBounds } from "./format.ts";
+import { categorySeedName, matchAccountHint } from "./vocab.ts";
 import type {
   AccountDoc,
   CategoryDoc,
   Period,
   TransactionDoc,
   TransactionType
-} from "./types";
+} from "./types.ts";
 
 export async function getCurrency(uid: string): Promise<string> {
   const { data, error } = await supabase

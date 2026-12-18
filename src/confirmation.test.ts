@@ -9,7 +9,7 @@ import {
   resetPendingStore,
   setPendingConfirmation,
   type StagedTransaction
-} from "./confirmation";
+} from "./confirmation.ts";
 
 describe("Confirmation Tokens", () => {
   it("recognizes affirmative / confirmation tokens", () => {
@@ -170,7 +170,7 @@ describe("Pending Store Session Lifecycle", () => {
     resetPendingStore();
   });
 
-  it("stores, retrieves, and clears pending sessions", () => {
+  it("stores, retrieves, and clears pending sessions", async () => {
     const dummy: StagedTransaction[] = [
       {
         type: "expense",
@@ -183,21 +183,21 @@ describe("Pending Store Session Lifecycle", () => {
       }
     ];
 
-    setPendingConfirmation("user-123", {
+    await setPendingConfirmation("user-123", {
       transactions: dummy,
       currency: "XAF",
       createdAt: Date.now()
     });
 
-    const retrieved = getPendingConfirmation("user-123");
+    const retrieved = await getPendingConfirmation("user-123");
     expect(retrieved).not.toBeNull();
     expect(retrieved?.transactions).toHaveLength(1);
 
-    clearPendingConfirmation("user-123");
-    expect(getPendingConfirmation("user-123")).toBeNull();
+    await clearPendingConfirmation("user-123");
+    expect(await getPendingConfirmation("user-123")).toBeNull();
   });
 
-  it("expires pending sessions older than 15 minutes", () => {
+  it("expires pending sessions older than 15 minutes", async () => {
     const dummy: StagedTransaction[] = [
       {
         type: "expense",
@@ -211,12 +211,12 @@ describe("Pending Store Session Lifecycle", () => {
     ];
 
     const sixteenMinutesAgo = Date.now() - 16 * 60 * 1000;
-    setPendingConfirmation("user-old", {
+    await setPendingConfirmation("user-old", {
       transactions: dummy,
       currency: "XAF",
       createdAt: sixteenMinutesAgo
     });
 
-    expect(getPendingConfirmation("user-old")).toBeNull();
+    expect(await getPendingConfirmation("user-old")).toBeNull();
   });
 });

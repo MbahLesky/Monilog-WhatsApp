@@ -1,4 +1,4 @@
-import type { Period } from "./types";
+import type { Period } from "./types.ts";
 
 /** Lowercase and strip accents so "dépensé" matches "depense". */
 export function normalizeText(value: string): string {

@@ -1,3 +1,4 @@
+import "dotenv/config";
 /**
  * Manual end-to-end smoke test against the REAL Supabase configured in .env.
  *
@@ -7,8 +8,8 @@
  *
  * Run: npm run smoke
  */
-import { supabase } from "../src/supabase";
-import { handleMessage } from "../src/handler";
+import { supabase } from "../src/supabase.ts";
+import { handleMessage } from "../src/handler.ts";
 
 const TEST_PHONE = "+235700000001";
 let testUid = "";
