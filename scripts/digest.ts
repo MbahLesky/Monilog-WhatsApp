@@ -1,3 +1,4 @@
+import "dotenv/config";
 /**
  * Daily/Weekly Proactive Financial Digest Generator
  *
@@ -6,7 +7,7 @@
  *
  * Run: npx tsx scripts/digest.ts
  */
-import { supabase } from "../src/supabase";
+import { supabase } from "../src/supabase.ts";
 
 async function generateDailyDigests(): Promise<void> {
   console.log("Generating Moniilog Daily Financial Digests...");

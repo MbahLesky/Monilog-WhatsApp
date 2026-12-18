@@ -1,4 +1,4 @@
-import type { TransactionType } from "./types";
+import type { TransactionType } from "./types.ts";
 
 // Mirrors the shared default categories in the web app
 // (Monilog - Web/src/lib/constants.ts DEFAULT_CATEGORY_SEEDS) and the Flutter

@@ -5,3 +5,5 @@ dist/
 *.log
 service-account.json
 .DS_Store
+supabase/.temp/
+deno.lock

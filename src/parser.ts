@@ -1,11 +1,11 @@
-import { detectPeriod, normalizeText, parseAmountToken, parseDateToken, nowIso } from "./format";
-import type { Command, EditField, LogCommand, TransactionType } from "./types";
+import { detectPeriod, normalizeText, parseAmountToken, parseDateToken, nowIso } from "./format.ts";
+import type { Command, EditField, LogCommand, TransactionType } from "./types.ts";
 import {
   EXPENSE_KEYWORDS,
   INCOME_KEYWORDS,
   matchAccountHint,
   matchCategorySeed
-} from "./vocab";
+} from "./vocab.ts";
 
 const normalize = normalizeText;
 

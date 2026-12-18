@@ -11,6 +11,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "tunnel": "cloudflared tunnel --url http://localhost:3001",
+    "deploy": "supabase functions deploy whatsapp-webhook --no-verify-jwt",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "smoke": "tsx scripts/smoke.ts",
     "test": "vitest",

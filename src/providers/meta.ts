@@ -1,13 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Response } from "express";
-import { config } from "../config";
-import type { InboundMessage } from "../handler";
+import { Buffer } from "node:buffer";
+import { config } from "../config.ts";
+import type { InboundMessage } from "../handler.ts";
 import type {
+  HttpReply,
   OutboundReply,
   ParseInput,
   SignatureInput,
   WhatsAppProvider
-} from "./types";
+} from "./types.ts";
 
 const GRAPH_API_VERSION = "v21.0";
 
@@ -84,12 +85,11 @@ export const metaProvider: WhatsAppProvider = {
     return messages;
   },
 
-  async sendReplies(replies: OutboundReply[], res: Response): Promise<void> {
+  async sendReplies(replies: OutboundReply[]): Promise<HttpReply> {
     const { accessToken, phoneNumberId } = config.meta;
     if (!accessToken || !phoneNumberId) {
       console.error("META_ACCESS_TOKEN / META_PHONE_NUMBER_ID not set; cannot send replies.");
-      res.sendStatus(200);
-      return;
+      return { status: 200, body: "" };
     }
 
     const endpoint = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
@@ -116,6 +116,6 @@ export const metaProvider: WhatsAppProvider = {
       }
     }
 
-    res.sendStatus(200);
+    return { status: 200, body: "" };
   }
 };

@@ -1,13 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Response } from "express";
-import { config } from "../config";
-import type { InboundMessage } from "../handler";
+import { Buffer } from "node:buffer";
+import { config } from "../config.ts";
+import type { InboundMessage } from "../handler.ts";
 import type {
+  HttpReply,
   OutboundReply,
   ParseInput,
   SignatureInput,
   WhatsAppProvider
-} from "./types";
+} from "./types.ts";
 
 function headerValue(headers: SignatureInput["headers"], name: string): string {
   const value = headers[name.toLowerCase()];
@@ -64,9 +65,9 @@ export const twilioProvider: WhatsAppProvider = {
     return [{ from, text }];
   },
 
-  async sendReplies(replies: OutboundReply[], res: Response): Promise<void> {
+  async sendReplies(replies: OutboundReply[]): Promise<HttpReply> {
     const messages = replies.map((reply) => `<Message>${escapeXml(reply.text)}</Message>`).join("");
     const twiml = `<?xml version="1.0" encoding="UTF-8"?><Response>${messages}</Response>`;
-    res.set("Content-Type", "text/xml").status(200).send(twiml);
+    return { status: 200, body: twiml, contentType: "text/xml" };
   }
 };

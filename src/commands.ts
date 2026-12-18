@@ -1,4 +1,4 @@
-import { formatDateLabel, formatMoney, normalizeText, parseAmountToken, periodBounds } from "./format";
+import { formatDateLabel, formatMoney, normalizeText, parseAmountToken, periodBounds } from "./format.ts";
 import {
   categoryNameFor,
   computeBalance,
@@ -12,8 +12,8 @@ import {
   resolveCategoryId,
   softDeleteTransaction,
   updateTransaction
-} from "./ledger";
-import { categorySeedName, matchCategorySeed } from "./vocab";
+} from "./ledger.ts";
+import { categorySeedName, matchCategorySeed } from "./vocab.ts";
 import type {
   Command,
   EditLastCommand,
@@ -22,7 +22,7 @@ import type {
   SpentCommand,
   SummaryCommand,
   TransactionDoc
-} from "./types";
+} from "./types.ts";
 
 function signOf(type: TransactionDoc["type"]): string {
   return type === "income" ? "+" : "-";

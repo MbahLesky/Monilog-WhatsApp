@@ -1,9 +1,10 @@
+import "dotenv/config";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import express, { type Request } from "express";
-import { config } from "./config";
-import { handleMessage } from "./handler";
-import { selectProvider } from "./providers";
-import type { OutboundReply } from "./providers/types";
+import { config } from "./config.ts";
+import { handleMessage } from "./handler.ts";
+import { selectProvider } from "./providers/index.ts";
+import type { OutboundReply } from "./providers/types.ts";
 
 const provider = selectProvider();
 const app = express();
@@ -88,7 +89,9 @@ app.post("/webhook/whatsapp", async (req, res) => {
     replies.push({ to: message.from, text });
   }
 
-  await provider.sendReplies(replies, res);
+  const reply = await provider.sendReplies(replies);
+  if (reply.contentType) res.set("Content-Type", reply.contentType);
+  res.status(reply.status).send(reply.body);
 });
 
 app.listen(config.port, () => {

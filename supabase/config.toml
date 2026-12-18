@@ -1,0 +1,9 @@
+# Only used to deploy the WhatsApp webhook as a Supabase Edge Function.
+# The database schema lives in the Moniilog-Platform repo.
+project_id = "moniilog-whatsapp"
+
+[functions.whatsapp-webhook]
+# Meta and Twilio don't send a Supabase JWT; requests are authenticated by
+# their webhook signatures (META_APP_SECRET / TWILIO_AUTH_TOKEN) instead.
+verify_jwt = false
+import_map = "./functions/whatsapp-webhook/deno.json"

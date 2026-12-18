@@ -1,6 +1,8 @@
-import { formatDateLabel, formatMoney, normalizeText } from "./format";
-import { categoryNameFor, resolveAccountId, resolveCategoryId } from "./ledger";
-import type { LogCommand, TransactionType } from "./types";
+import { config } from "./config.ts";
+import { supabase } from "./supabase.ts";
+import { formatDateLabel, formatMoney, normalizeText } from "./format.ts";
+import { categoryNameFor, resolveAccountId, resolveCategoryId } from "./ledger.ts";
+import type { LogCommand, TransactionType } from "./types.ts";
 
 export interface StagedTransaction {
   type: TransactionType;
@@ -19,28 +21,73 @@ export interface PendingConfirmation {
 }
 
 const CONFIRMATION_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL
-const pendingStore = new Map<string, PendingConfirmation>();
+const PENDING_TABLE = "whatsapp_pending_confirmations";
+const memoryStore = new Map<string, PendingConfirmation>();
 
-export function getPendingConfirmation(uid: string): PendingConfirmation | null {
-  const session = pendingStore.get(uid);
+function useDatabase(): boolean {
+  return config.pendingStore === "supabase";
+}
+
+function isExpired(session: PendingConfirmation): boolean {
+  return Date.now() - session.createdAt > CONFIRMATION_TTL_MS;
+}
+
+/**
+ * Unconfirmed transactions are kept in Supabase (table from migration 0006) so a
+ * YES still works after a restart or on a different serverless instance. The
+ * in-memory map is only used when no database is configured (tests, local dev).
+ */
+export async function getPendingConfirmation(uid: string): Promise<PendingConfirmation | null> {
+  let session: PendingConfirmation | null = null;
+
+  if (useDatabase()) {
+    const { data, error } = await supabase
+      .from(PENDING_TABLE)
+      .select("payload")
+      .eq("user_id", uid)
+      .maybeSingle();
+    if (error) {
+      console.error("getPendingConfirmation failed:", error);
+      return null;
+    }
+    session = (data?.payload as PendingConfirmation | undefined) ?? null;
+  } else {
+    session = memoryStore.get(uid) ?? null;
+  }
+
   if (!session) return null;
-  if (Date.now() - session.createdAt > CONFIRMATION_TTL_MS) {
-    pendingStore.delete(uid);
+  if (isExpired(session)) {
+    await clearPendingConfirmation(uid);
     return null;
   }
   return session;
 }
 
-export function setPendingConfirmation(uid: string, session: PendingConfirmation): void {
-  pendingStore.set(uid, session);
+export async function setPendingConfirmation(uid: string, session: PendingConfirmation): Promise<void> {
+  if (!useDatabase()) {
+    memoryStore.set(uid, session);
+    return;
+  }
+  const { error } = await supabase
+    .from(PENDING_TABLE)
+    .upsert({ user_id: uid, payload: session, created_at: new Date(session.createdAt).toISOString() });
+  if (error) {
+    console.error("setPendingConfirmation failed:", error);
+    throw error;
+  }
 }
 
-export function clearPendingConfirmation(uid: string): void {
-  pendingStore.delete(uid);
+export async function clearPendingConfirmation(uid: string): Promise<void> {
+  if (!useDatabase()) {
+    memoryStore.delete(uid);
+    return;
+  }
+  const { error } = await supabase.from(PENDING_TABLE).delete().eq("user_id", uid);
+  if (error) console.error("clearPendingConfirmation failed:", error);
 }
 
 export function resetPendingStore(): void {
-  pendingStore.clear();
+  memoryStore.clear();
 }
 
 const CONFIRM_TOKENS = new Set([

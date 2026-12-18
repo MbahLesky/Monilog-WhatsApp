@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { supabase } from "./supabase.ts";
 
 /** Normalize an inbound sender to E.164 (with a leading "+"). */
 export function toE164(raw: string): string {
