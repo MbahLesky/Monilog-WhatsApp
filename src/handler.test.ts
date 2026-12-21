@@ -154,4 +154,9 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
     expect(reply).toContain("Line 2");
     expect(reply).toContain("just walking outside");
   });
+
+  it("treats WhatsApp command-menu text like /balance as the plain command", async () => {
+    const reply = await handleMessage({ from: "+237699999999", text: "/balance" });
+    expect(reply).toContain("Your balance is 100,000 FCFA.");
+  });
 });
