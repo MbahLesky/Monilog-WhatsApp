@@ -37,7 +37,8 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
   const e164 = toE164(message.from);
 
   try {
-    const rawText = message.text?.trim() ?? "";
+    // WhatsApp's command menu sends "/balance"; treat it the same as "balance".
+    const rawText = (message.text?.trim() ?? "").replace(/^\/(?=[a-z])/i, "");
 
     // 0. Check if the user is attempting to link their phone number via a 6-digit code
     const linkMatch = rawText.match(/^link\s+(\d{6})$/i);
