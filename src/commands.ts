@@ -246,25 +246,24 @@ async function handleEditLast(
 
 function helpText(): string {
   return (
-    "📒 *Monilog* — log money by chat.\n\n" +
-    "*Add:*\n" +
-    "• `-5000 food` (expense)\n" +
-    "• `+50000 salary` (income)\n" +
-    "• `2000 taxi yesterday cash`\n" +
-    "Amounts: `5k` = 5000. Optional date (today, yesterday, 12/07) and account (cash, bank, momo).\n\n" +
-    "*Ask:*\n" +
-    "• `balance`\n" +
-    "• `spent food this month`\n" +
-    "• `summary`\n" +
-    "• `last 5`\n\n" +
-    "*Fix:*\n" +
-    "• `undo` (remove last)\n" +
-    "• `edit amount 6000`\n" +
-    "• `edit category transport`\n\n" +
-    "Type `help` anytime."
+    "👋 Hi! I'm *Moniilog*. I help you keep track of your money.\n\n" +
+    "Just talk to me like you would to a friend. You can type or send a voice note.\n\n" +
+    "*Tell me what you spent or received:*\n" +
+    "• \"I spent 2,000 on taxi and 5,000 on food\"\n" +
+    "• \"I received 50,000 for my salary\"\n\n" +
+    "I'll show you what I understood, and I only save it when you say *Yes*.\n\n" +
+    "*Ask me about your money:*\n" +
+    "• \"What is my balance?\"\n" +
+    "• \"How much did I spend on food this month?\"\n\n" +
+    "*Made a mistake?*\n" +
+    "Type *undo* to remove your last entry, or *edit amount 6000* to correct it.\n\n" +
+    "Need this again? Just type *help*."
   );
 }
 
 function unknownText(): string {
-  return "🤔 I didn't catch that. Send an amount like `-5000 food`, or type `help`.";
+  return (
+    "🤔 Sorry, I didn't get that. Tell me what you spent or received, " +
+    "like \"I spent 2,000 on taxi\", or type *help*."
+  );
 }

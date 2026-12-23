@@ -23,6 +23,9 @@ const HELP_WORDS = new Set([
   "?"
 ]);
 
+/** Greetings that may open a real message ("Hi, what is my balance?"). */
+const GREETING_WORDS = new Set(["hi", "hello", "hey", "bonjour", "salut"]);
+
 const RECENT_WORDS = new Set(["last", "recent", "history", "historique", "list", "liste"]);
 const SUMMARY_WORDS = new Set(["summary", "report", "resume", "rapport", "overview", "apercu"]);
 const BALANCE_WORDS = new Set(["balance", "bal", "solde"]);
@@ -62,6 +65,11 @@ export function cleanLinePrefix(line: string): string {
   return line.replace(/^(\d+[\.\)]|\*|•|-)\s+/, "").trim();
 }
 
+/** Drops punctuation around a word, so "food?" still reads as "food". */
+function bareWord(token: string): string {
+  return token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
 export function parseSingleLine(rawText: string, now = new Date()): Command {
   const trimmed = rawText.trim();
   if (!trimmed) return { kind: "help" };
@@ -70,6 +78,14 @@ export function parseSingleLine(rawText: string, now = new Date()): Command {
   const tokens = originalTokens.map(normalize);
   const norm = normalize(trimmed);
   const first = tokens[0] ?? "";
+  const words = tokens.map(bareWord);
+
+  // Look past a greeting to the actual message; a greeting alone opens the help.
+  if (GREETING_WORDS.has(words[0] ?? "")) {
+    const rest = originalTokens.slice(1).join(" ");
+    const command = rest ? parseSingleLine(rest, now) : null;
+    return command && command.kind !== "unknown" ? command : { kind: "help" };
+  }
 
   if (HELP_WORDS.has(first) || norm === "?") return { kind: "help" };
   if (BALANCE_WORDS.has(first)) return { kind: "balance" };
@@ -79,6 +95,11 @@ export function parseSingleLine(rawText: string, now = new Date()): Command {
   if (EDIT_WORDS.has(first)) return parseEdit(tokens, originalTokens);
 
   const hasAmount = tokens.some((token) => parseAmountToken(token) !== null);
+
+  // "What is my balance?", "How much money do I have left?"
+  if (!hasAmount && (words.some((word) => BALANCE_WORDS.has(word)) || /^how much .*\bi have( left)?\W*$/.test(norm))) {
+    return { kind: "balance" };
+  }
 
   // A spend word with no amount is a query ("spent food this month"); with an
   // amount it is a logged expense ("spent 5000 food").
@@ -208,10 +229,11 @@ function parseSpent(tokens: string[], norm: string): Command {
   let categoryId: string | null = null;
   let categoryToken: string | null = null;
   for (const token of tokens) {
-    const seed = matchCategorySeed(token);
+    const word = bareWord(token);
+    const seed = matchCategorySeed(word);
     if (seed) {
       categoryId = seed.id;
-      categoryToken = token;
+      categoryToken = word;
       break;
     }
   }

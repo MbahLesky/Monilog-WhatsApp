@@ -205,3 +205,12 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
     });
   });
 });
+
+describe("help message", () => {
+  it("explains the bot in plain sentences, without sign-and-amount commands", async () => {
+    const { text } = await handleMessage({ from: "+237699999999", text: "help" });
+    expect(text).toContain("voice note");
+    expect(text).toContain("I spent 2,000 on taxi and 5,000 on food");
+    expect(text).not.toMatch(/[-+]\d/);
+  });
+});

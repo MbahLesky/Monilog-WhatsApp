@@ -258,6 +258,6 @@ function unlinkedText(e164: string): string {
     `*How to connect:*\n` +
     `1. Sign in with this phone number in the Moniilog app, or\n` +
     `2. In the Moniilog app, go to Settings → Link WhatsApp, and reply here with: *LINK <6-digit-code>*\n\n` +
-    `Once linked, you can log expenses like \`-5000 food\`, send photos of receipts, or send voice notes anytime!`
+    `Once linked, just tell me what you spent or received, like "I spent 2,000 on taxi". You can type or send a voice note.`
   );
 }
