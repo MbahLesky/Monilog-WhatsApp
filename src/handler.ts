@@ -28,6 +28,8 @@ export interface InboundMessage {
   text?: string;
   /** Id of the reply button the user tapped, when the message is a tap. */
   buttonId?: string;
+  /** A voice note; its audio is fetched only when it is going to be used. */
+  voice?: { mimeType: string; load: () => Promise<Buffer | null> };
   mediaBuffer?: Buffer;
   mediaMimeType?: string;
 }
@@ -78,31 +80,8 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
       return await askToConfirm(uid, currency, [logCmd], { heading: "🧾 *Receipt Detected!*" });
     }
 
-    // 2. Process Voice Note Audio
-    if (message.mediaBuffer && message.mediaMimeType?.startsWith("audio/")) {
-      const voice = await parseVoiceNote(message.mediaBuffer, message.mediaMimeType);
-      if (!voice) {
-        return {
-          text: "🎙️ Received audio, but could not transcribe financial details. Please try speaking clearly or send text."
-        };
-      }
-      if (voice.type === "query" && voice.queryType) {
-        return { text: await executeCommand(uid, currency, { kind: voice.queryType as never }) };
-      }
-      if (voice.amount) {
-        const logCmd: LogCommand = {
-          kind: "log",
-          type: voice.type === "income" ? "income" : "expense",
-          amount: voice.amount,
-          categoryId: null,
-          categoryToken: voice.category ?? null,
-          accountHint: null,
-          transactionDate: new Date().toISOString(),
-          description: voice.note ?? "Voice note transaction"
-        };
-        return await askToConfirm(uid, currency, [logCmd], { heading: "🎙️ *Voice Note Transcribed!*" });
-      }
-    }
+    // 2. Process Voice Note
+    if (message.voice) return await handleVoiceNote(message.from, uid, currency, message.voice);
 
     // 3. Check Pending Confirmation
     const pending = await getPendingConfirmation(uid);
@@ -197,6 +176,49 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
     console.error(`Failed handling message from ${e164}`, error);
     return { text: "⚠️ Something went wrong on our side. Please try again in a moment." };
   }
+}
+
+/** Listen to a voice note, then act on it as if the user had typed it. */
+async function handleVoiceNote(
+  from: string,
+  uid: string,
+  currency: string,
+  voice: NonNullable<InboundMessage["voice"]>
+): Promise<BotReply> {
+  const audio = await voice.load();
+  const note = audio ? await parseVoiceNote(audio, voice.mimeType) : null;
+  if (!note) {
+    return { text: "🎙️ Sorry, I couldn't listen to that voice note. Please try again, or type your message." };
+  }
+  if (!note.transcript) {
+    return { text: "🎙️ I couldn't hear any words in that voice note. Please try again, or type your message." };
+  }
+
+  // Show what was heard, so a misheard amount is easy to spot before saving.
+  const plain = note.transcript.replace(/[*_~`]/g, "");
+  const heading = `🎙️ I heard: "${plain.length > 300 ? `${plain.slice(0, 300)}…` : plain}"`;
+
+  if (note.transactions.length > 0) {
+    const replaced = !!(await getPendingConfirmation(uid));
+    return await askToConfirm(uid, currency, note.transactions.map(toLogCommand), { heading, replaced });
+  }
+
+  if (!note.command) {
+    return {
+      text: `${heading}\n\nI didn't find a transaction in it. Try something like "I spent 2,000 on taxi" or "what is my balance?"`
+    };
+  }
+  // These change saved entries straight away, so a misheard word must not run them.
+  if (note.command === "undo" || note.command === "edit") {
+    const example = note.command === "undo" ? "*undo*" : "*edit amount 6000*";
+    return { text: `${heading}\n\nTo change a saved entry, please type it, for example ${example}.` };
+  }
+  if ((note.command === "yes" || note.command === "no") && !(await getPendingConfirmation(uid))) {
+    return { text: `${heading}\n\nThere is nothing waiting to be saved.` };
+  }
+
+  const reply = await handleMessage({ from, text: note.command });
+  return { ...reply, text: `${heading}\n\n${reply.text}` };
 }
 
 /** Hold the entries until the user says yes, and ask with Yes/No buttons. */

@@ -41,7 +41,7 @@ export interface WhatsAppProvider {
   /** Verify the inbound request signature against the shared secret. */
   verifySignature(input: SignatureInput): boolean;
 
-  /** Extract inbound messages (text and button taps) from a POST webhook (empty = ignore). */
+  /** Extract inbound messages (text, button taps and voice notes) from a POST webhook (empty = ignore). */
   parseInbound(input: ParseInput): InboundMessage[];
 
   /**
