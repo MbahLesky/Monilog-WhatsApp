@@ -13,6 +13,7 @@ import {
   softDeleteTransaction,
   updateTransaction
 } from "./ledger.ts";
+import { smallTalkReply } from "./smalltalk.ts";
 import { categorySeedName, matchCategorySeed } from "./vocab.ts";
 import type {
   Command,
@@ -36,6 +37,8 @@ export async function executeCommand(
   switch (command.kind) {
     case "help":
       return helpText();
+    case "chat":
+      return smallTalkReply(command.topic);
     case "log":
       return handleLog(uid, currency, command);
     case "batch_log":
@@ -246,7 +249,7 @@ async function handleEditLast(
 
 function helpText(): string {
   return (
-    "👋 Hi! I'm *Moniilog*. I help you keep track of your money.\n\n" +
+    "👋 I am *Moniilog*, your money assistant. I help you keep track of your money.\n\n" +
     "Just talk to me like you would to a friend. You can type or send a voice note.\n\n" +
     "*Tell me what you spent or received:*\n" +
     "• \"I spent 2,000 on taxi and 5,000 on food\"\n" +
@@ -263,7 +266,7 @@ function helpText(): string {
 
 function unknownText(): string {
   return (
-    "🤔 Sorry, I didn't get that. Tell me what you spent or received, " +
-    "like \"I spent 2,000 on taxi\", or type *help*."
+    "🤔 Sorry, I didn't understand that. Could you try again?\n\n" +
+    "You can say \"I spent 2,000 on taxi\" or ask \"What is my balance?\". Type *help* to see what I can do."
   );
 }

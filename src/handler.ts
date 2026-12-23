@@ -21,6 +21,7 @@ import {
   stageTransactions,
   yesNoButtons
 } from "./confirmation.ts";
+import { matchSmallTalk, smallTalkReply } from "./smalltalk.ts";
 import type { BotReply, LogCommand } from "./types.ts";
 
 export interface InboundMessage {
@@ -121,7 +122,7 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
 
       // 3c. User asks a query (balance, spent, summary, recent, help)
       const parsedSingle = parseMessage(rawText);
-      if (["balance", "spent", "summary", "recent", "help"].includes(parsedSingle.kind)) {
+      if (["balance", "spent", "summary", "recent", "help", "chat"].includes(parsedSingle.kind)) {
         const queryResult = await executeCommand(uid, currency, parsedSingle);
         return {
           text:
@@ -204,8 +205,10 @@ async function handleVoiceNote(
   }
 
   if (!note.command) {
+    const topic = matchSmallTalk(note.transcript);
+    if (topic) return { text: smallTalkReply(topic) };
     return {
-      text: `${heading}\n\nI didn't find a transaction in it. Try something like "I spent 2,000 on taxi" or "what is my balance?"`
+      text: `${heading}\n\nSorry, I didn't understand that. Could you try again? You can say "I spent 2,000 on taxi" or ask "What is my balance?"`
     };
   }
   // These change saved entries straight away, so a misheard word must not run them.
@@ -253,7 +256,7 @@ export function toLogCommand(entry: ParsedTextTransaction): LogCommand {
 
 function unlinkedText(e164: string): string {
   return (
-    `👋 Welcome to *Moniilog*!\n\n` +
+    `👋 Hi! I am *Moniilog*, your money assistant.\n\n` +
     `This number (${e164}) is not connected to a Moniilog account yet.\n\n` +
     `*How to connect:*\n` +
     `1. Sign in with this phone number in the Moniilog app, or\n` +

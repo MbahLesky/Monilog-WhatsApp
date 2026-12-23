@@ -1,5 +1,6 @@
 import { detectPeriod, normalizeText, parseAmountToken, parseDateToken, nowIso } from "./format.ts";
 import type { Command, EditField, LogCommand, TransactionType } from "./types.ts";
+import { matchSmallTalk } from "./smalltalk.ts";
 import {
   EXPENSE_KEYWORDS,
   INCOME_KEYWORDS,
@@ -15,11 +16,6 @@ const HELP_WORDS = new Set([
   "aide",
   "start",
   "commands",
-  "hi",
-  "hello",
-  "hey",
-  "bonjour",
-  "salut",
   "?"
 ]);
 
@@ -80,11 +76,12 @@ export function parseSingleLine(rawText: string, now = new Date()): Command {
   const first = tokens[0] ?? "";
   const words = tokens.map(bareWord);
 
-  // Look past a greeting to the actual message; a greeting alone opens the help.
-  if (GREETING_WORDS.has(words[0] ?? "")) {
-    const rest = originalTokens.slice(1).join(" ");
-    const command = rest ? parseSingleLine(rest, now) : null;
-    return command && command.kind !== "unknown" ? command : { kind: "help" };
+  const topic = matchSmallTalk(trimmed);
+  if (topic) return { kind: "chat", topic };
+
+  // Look past a greeting to the actual message.
+  if (GREETING_WORDS.has(words[0] ?? "") && originalTokens.length > 1) {
+    return parseSingleLine(originalTokens.slice(1).join(" "), now);
   }
 
   if (HELP_WORDS.has(first) || norm === "?") return { kind: "help" };
@@ -195,6 +192,11 @@ export function parseMultiLineMessage(rawText: string, now = new Date()): MultiL
       errors.push(`• Line ${lineNum} ("${text}"): could not detect amount or valid transaction format.`);
     }
   });
+
+  // No entry on any line ("Hi" / "how are you?"): read it as one message.
+  if (commands.length === 0) {
+    return { kind: "command", command: parseSingleLine(activeLines.map((l) => l.text).join(" "), now) };
+  }
 
   if (errors.length > 0) {
     return {

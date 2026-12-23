@@ -133,9 +133,23 @@ describe("parseMessage — commands", () => {
     });
   });
 
-  it("treats greetings and blanks as help", () => {
+  it.each([
+    ["Hi!", "greeting"],
+    ["hello there", "greeting"],
+    ["Good morning", "greeting"],
+    ["Hi, how are you?", "how_are_you"],
+    ["Hi\nHow are you?", "how_are_you"],
+    ["Ça va ?", "how_are_you"],
+    ["What's your name?", "who_are_you"],
+    ["Thank you so much 🙏", "thanks"],
+    ["Bye", "bye"],
+    ["ok", "okay"]
+  ])("chats back to %j", (text, topic) => {
+    expect(parseMultiLineMessage(text)).toEqual({ kind: "command", command: { kind: "chat", topic } });
+  });
+
+  it("treats blanks as help", () => {
     expect(parseMessage("help").kind).toBe("help");
-    expect(parseMessage("hello").kind).toBe("help");
     expect(parseMessage("   ").kind).toBe("help");
   });
 
@@ -164,8 +178,7 @@ describe("parseMessage — commands", () => {
   it("reads the message that follows a greeting", () => {
     expect(parseMessage("Hi, what is my balance?").kind).toBe("balance");
     expect(parseMessage("Hello I spent 2,000 on taxi")).toMatchObject({ kind: "log", amount: 2000 });
-    expect(parseMessage("Hi!").kind).toBe("help");
-    expect(parseMessage("hello there").kind).toBe("help");
+    expect(parseMessage("Hi I took a taxi for two thousand").kind).toBe("unknown");
   });
 
   it("falls back to unknown when there is no amount or command", () => {

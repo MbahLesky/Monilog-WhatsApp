@@ -107,6 +107,14 @@ export interface HelpCommand {
   kind: "help";
 }
 
+export type ChatTopic = "greeting" | "how_are_you" | "who_are_you" | "thanks" | "bye" | "okay";
+
+/** Everyday chat ("hi", "thank you") that gets a friendly reply. */
+export interface ChatCommand {
+  kind: "chat";
+  topic: ChatTopic;
+}
+
 export interface UnknownCommand {
   kind: "unknown";
 }
@@ -126,6 +134,7 @@ export type Command =
   | DeleteLastCommand
   | EditLastCommand
   | HelpCommand
+  | ChatCommand
   | UnknownCommand;
 
 /** A tappable quick reply (WhatsApp shows at most 3, titles up to 20 characters). */
