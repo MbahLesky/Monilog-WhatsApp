@@ -16,7 +16,7 @@ let testUid = "";
 
 async function send(text: string): Promise<void> {
   const reply = await handleMessage({ from: TEST_PHONE, text });
-  console.log(`\n> ${text}\n${reply}`);
+  console.log(`\n> ${text}\n${reply.text}`);
 }
 
 async function cleanup(): Promise<void> {

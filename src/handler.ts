@@ -16,24 +16,29 @@ import {
   getPendingConfirmation,
   isCancelToken,
   isConfirmToken,
+  parseDecisionButton,
   setPendingConfirmation,
-  stageTransactions
+  stageTransactions,
+  yesNoButtons
 } from "./confirmation.ts";
-import type { LogCommand } from "./types.ts";
+import type { BotReply, LogCommand } from "./types.ts";
 
 export interface InboundMessage {
   from: string;
   text?: string;
+  /** Id of the reply button the user tapped, when the message is a tap. */
+  buttonId?: string;
   mediaBuffer?: Buffer;
   mediaMimeType?: string;
 }
 
 /**
- * Turn one inbound WhatsApp message into a reply string.
+ * Turn one inbound WhatsApp message into a reply (text, plus Yes/No buttons when
+ * the user has something to confirm).
  * Resolves the sender to a Moniilog account, parses text, receipts, or voice notes,
  * provides confirmation flows for staged transactions, and executes resulting commands.
  */
-export async function handleMessage(message: InboundMessage): Promise<string> {
+export async function handleMessage(message: InboundMessage): Promise<BotReply> {
   const e164 = toE164(message.from);
 
   try {
@@ -44,11 +49,11 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     const linkMatch = rawText.match(/^link\s+(\d{6})$/i);
     if (linkMatch && linkMatch[1]) {
       const result = await linkPhoneNumberWithCode(linkMatch[1], e164);
-      return result.message;
+      return { text: result.message };
     }
 
     const uid = await resolveUid(e164);
-    if (!uid) return unlinkedText(e164);
+    if (!uid) return { text: unlinkedText(e164) };
 
     const currency = await getCurrency(uid);
 
@@ -56,7 +61,9 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     if (message.mediaBuffer && message.mediaMimeType?.startsWith("image/")) {
       const receipt = await parseReceiptImage(message.mediaBuffer, message.mediaMimeType);
       if (!receipt) {
-        return "📸 Received image, but could not detect a valid receipt or total amount. Please ensure the receipt is legible and try again.";
+        return {
+          text: "📸 Received image, but could not detect a valid receipt or total amount. Please ensure the receipt is legible and try again."
+        };
       }
       const logCmd: LogCommand = {
         kind: "log",
@@ -68,23 +75,19 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
         transactionDate: new Date().toISOString(),
         description: receipt.note || "Receipt expense"
       };
-      const staged = await stageTransactions(uid, currency, [logCmd]);
-      await setPendingConfirmation(uid, {
-        transactions: staged,
-        currency,
-        createdAt: Date.now()
-      });
-      return `🧾 *Receipt Detected!*\n\n${formatConfirmationPrompt(staged, currency)}`;
+      return await askToConfirm(uid, currency, [logCmd], { heading: "🧾 *Receipt Detected!*" });
     }
 
     // 2. Process Voice Note Audio
     if (message.mediaBuffer && message.mediaMimeType?.startsWith("audio/")) {
       const voice = await parseVoiceNote(message.mediaBuffer, message.mediaMimeType);
       if (!voice) {
-        return "🎙️ Received audio, but could not transcribe financial details. Please try speaking clearly or send text.";
+        return {
+          text: "🎙️ Received audio, but could not transcribe financial details. Please try speaking clearly or send text."
+        };
       }
       if (voice.type === "query" && voice.queryType) {
-        return await executeCommand(uid, currency, { kind: voice.queryType as never });
+        return { text: await executeCommand(uid, currency, { kind: voice.queryType as never }) };
       }
       if (voice.amount) {
         const logCmd: LogCommand = {
@@ -97,22 +100,25 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
           transactionDate: new Date().toISOString(),
           description: voice.note ?? "Voice note transaction"
         };
-        const staged = await stageTransactions(uid, currency, [logCmd]);
-        await setPendingConfirmation(uid, {
-          transactions: staged,
-          currency,
-          createdAt: Date.now()
-        });
-        return `🎙️ *Voice Note Transcribed!*\n\n${formatConfirmationPrompt(staged, currency)}`;
+        return await askToConfirm(uid, currency, [logCmd], { heading: "🎙️ *Voice Note Transcribed!*" });
       }
     }
 
     // 3. Check Pending Confirmation
     const pending = await getPendingConfirmation(uid);
 
+    // Buttons stay tappable in old chat messages, so a tap only counts for the
+    // exact entry it was shown with, never for whatever is pending now.
+    const tap = message.buttonId ? parseDecisionButton(message.buttonId) : null;
+    if (tap && tap.createdAt !== pending?.createdAt) {
+      return {
+        text: "⌛ Those buttons are no longer active: that entry was already saved, cancelled, replaced, or it expired. Nothing was changed."
+      };
+    }
+
     if (pending) {
       // 3a. User Confirmed
-      if (isConfirmToken(rawText)) {
+      if (tap?.decision === "yes" || isConfirmToken(rawText)) {
         await clearPendingConfirmation(uid);
         for (const tx of pending.transactions) {
           await createTransaction(uid, {
@@ -125,26 +131,28 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
           });
         }
         const newBalance = await computeBalance(uid);
-        return formatExecutedSummary(pending.transactions, currency, newBalance);
+        return { text: formatExecutedSummary(pending.transactions, currency, newBalance) };
       }
 
       // 3b. User Cancelled
-      if (isCancelToken(rawText)) {
+      if (tap?.decision === "no" || isCancelToken(rawText)) {
         await clearPendingConfirmation(uid);
-        return "❌ *Transaction cancelled.* Nothing was saved.";
+        return { text: "❌ *Transaction cancelled.* Nothing was saved." };
       }
 
       // 3c. User asks a query (balance, spent, summary, recent, help)
       const parsedSingle = parseMessage(rawText);
       if (["balance", "spent", "summary", "recent", "help"].includes(parsedSingle.kind)) {
         const queryResult = await executeCommand(uid, currency, parsedSingle);
-        return (
-          `${queryResult}\n\n` +
-          `━━━━━━━━━━━━━━━\n` +
-          `📌 *Pending Confirmation:*\n` +
-          `You have ${pending.transactions.length} transaction(s) waiting to be saved.\n` +
-          `Reply *YES* (or *1*) to save, or *NO* (or *cancel*) to discard.`
-        );
+        return {
+          text:
+            `${queryResult}\n\n` +
+            `━━━━━━━━━━━━━━━\n` +
+            `📌 *Pending Confirmation:*\n` +
+            `You have ${pending.transactions.length} transaction(s) waiting to be saved.\n` +
+            `Reply *YES* (or *1*) to save, or *NO* (or *cancel*) to discard.`,
+          buttons: yesNoButtons(pending)
+        };
       }
     }
 
@@ -158,44 +166,54 @@ export async function handleMessage(message: InboundMessage): Promise<string> {
     if (!isPlainCommand && rawText) {
       const aiEntries = await parseTextTransactions(rawText);
       if (aiEntries && aiEntries.length > 0) {
-        const staged = await stageTransactions(uid, currency, aiEntries.map(toLogCommand));
-        await setPendingConfirmation(uid, { transactions: staged, currency, createdAt: Date.now() });
-        return formatConfirmationPrompt(staged, currency, { replaced: !!pending });
+        return await askToConfirm(uid, currency, aiEntries.map(toLogCommand), { replaced: !!pending });
       }
     }
 
     if (parsed.kind === "error") {
-      return parsed.message;
+      return { text: parsed.message };
     }
 
     if (parsed.kind === "batch_log") {
-      const staged = await stageTransactions(uid, currency, parsed.commands);
-      const hadPrevious = !!pending;
-      await setPendingConfirmation(uid, {
-        transactions: staged,
-        currency,
-        createdAt: Date.now()
-      });
-      return formatConfirmationPrompt(staged, currency, { replaced: hadPrevious });
+      return await askToConfirm(uid, currency, parsed.commands, { replaced: !!pending });
     }
 
     // 5. Unrecognized input while confirmation is pending
     if (pending && parsed.kind === "command" && parsed.command.kind === "unknown") {
-      return (
-        `❓ *Confirmation Needed*\n\n` +
-        `You have ${pending.transactions.length} transaction(s) awaiting confirmation.\n\n` +
-        `• Reply *YES* (or *1*) to save.\n` +
-        `• Reply *NO* (or *cancel*) to discard.\n` +
-        `• Or send new transaction line(s) to replace.`
-      );
+      return {
+        text:
+          `❓ *Confirmation Needed*\n\n` +
+          `You have ${pending.transactions.length} transaction(s) awaiting confirmation.\n\n` +
+          `• Reply *YES* (or *1*) to save.\n` +
+          `• Reply *NO* (or *cancel*) to discard.\n` +
+          `• Or send new transaction line(s) to replace.`,
+        buttons: yesNoButtons(pending)
+      };
     }
 
     // 6. Non-log command execution (balance, help, undo, edit, etc.)
-    return await executeCommand(uid, currency, parsed.command);
+    return { text: await executeCommand(uid, currency, parsed.command) };
   } catch (error) {
     console.error(`Failed handling message from ${e164}`, error);
-    return "⚠️ Something went wrong on our side. Please try again in a moment.";
+    return { text: "⚠️ Something went wrong on our side. Please try again in a moment." };
   }
+}
+
+/** Hold the entries until the user says yes, and ask with Yes/No buttons. */
+async function askToConfirm(
+  uid: string,
+  currency: string,
+  commands: LogCommand[],
+  options: { heading?: string; replaced?: boolean } = {}
+): Promise<BotReply> {
+  const transactions = await stageTransactions(uid, currency, commands);
+  const session = { transactions, currency, createdAt: Date.now() };
+  await setPendingConfirmation(uid, session);
+  const prompt = formatConfirmationPrompt(transactions, currency, { replaced: options.replaced });
+  return {
+    text: options.heading ? `${options.heading}\n\n${prompt}` : prompt,
+    buttons: yesNoButtons(session)
+  };
 }
 
 export function toLogCommand(entry: ParsedTextTransaction): LogCommand {

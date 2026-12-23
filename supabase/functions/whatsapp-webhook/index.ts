@@ -25,7 +25,7 @@ async function processMessages(rawBody: string, body: unknown) {
   const messages = provider.parseInbound({ rawBody, body });
   const replies: OutboundReply[] = [];
   for (const message of messages) {
-    replies.push({ to: message.from, text: await handleMessage(message) });
+    replies.push({ to: message.from, ...(await handleMessage(message)) });
   }
   return provider.sendReplies(replies);
 }

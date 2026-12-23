@@ -51,7 +51,7 @@ describe("Gemini free-form messages", () => {
 
   it("splits a natural sentence into entries and waits for YES before saving", async () => {
     const from = "+237699999999";
-    const prompt = await handleMessage({
+    const { text: prompt } = await handleMessage({
       from,
       text: "500 francs for transport, received 5,000 for business"
     });
@@ -61,7 +61,7 @@ describe("Gemini free-form messages", () => {
     expect(prompt).toContain("-500 FCFA · Transport");
     expect(prompt).toContain("+5,000 FCFA · Business");
 
-    const done = await handleMessage({ from, text: "yes" });
+    const { text: done } = await handleMessage({ from, text: "yes" });
     expect(saved).toHaveLength(2);
     expect(saved[0]).toMatchObject({ type: "expense", amount: 500, categoryId: "cat-exp-transport" });
     expect(saved[1]).toMatchObject({ type: "income", amount: 5000, categoryId: "cat-inc-business" });
@@ -69,7 +69,7 @@ describe("Gemini free-form messages", () => {
   });
 
   it("still answers plain commands without Gemini", async () => {
-    const reply = await handleMessage({ from: "+237699999999", text: "balance" });
+    const { text: reply } = await handleMessage({ from: "+237699999999", text: "balance" });
     expect(reply).toContain("104,500");
   });
 });

@@ -2,7 +2,7 @@ import { config } from "./config.ts";
 import { supabase } from "./supabase.ts";
 import { formatDateLabel, formatMoney, normalizeText } from "./format.ts";
 import { categoryNameFor, resolveAccountId, resolveCategoryId } from "./ledger.ts";
-import type { LogCommand, TransactionType } from "./types.ts";
+import type { LogCommand, ReplyButton, TransactionType } from "./types.ts";
 
 export interface StagedTransaction {
   type: TransactionType;
@@ -133,6 +133,20 @@ export function isConfirmToken(text: string): boolean {
 export function isCancelToken(text: string): boolean {
   const norm = normalizeText(text.replace(/[!.,?]/g, "")).trim();
   return CANCEL_TOKENS.has(norm);
+}
+
+/** Yes/No buttons tied to one pending entry through its creation time. */
+export function yesNoButtons(session: PendingConfirmation): ReplyButton[] {
+  return [
+    { id: `confirm:yes:${session.createdAt}`, title: "✅ Yes, save" },
+    { id: `confirm:no:${session.createdAt}`, title: "❌ No, discard" }
+  ];
+}
+
+export function parseDecisionButton(id: string): { decision: "yes" | "no"; createdAt: number } | null {
+  const match = id.match(/^confirm:(yes|no):(\d+)$/);
+  if (!match) return null;
+  return { decision: match[1] as "yes" | "no", createdAt: Number(match[2]) };
 }
 
 export async function stageTransactions(

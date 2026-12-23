@@ -127,3 +127,15 @@ export type Command =
   | EditLastCommand
   | HelpCommand
   | UnknownCommand;
+
+/** A tappable quick reply (WhatsApp shows at most 3, titles up to 20 characters). */
+export interface ReplyButton {
+  id: string;
+  title: string;
+}
+
+/** What the bot answers. The text must make sense alone: not every provider has buttons. */
+export interface BotReply {
+  text: string;
+  buttons?: ReplyButton[];
+}
