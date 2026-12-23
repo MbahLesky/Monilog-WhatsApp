@@ -250,7 +250,7 @@ async function handleEditLast(
 function helpText(): string {
   return (
     "👋 I am *Moniilog*, your money assistant. I help you keep track of your money.\n\n" +
-    "Just talk to me like you would to a friend. You can type or send a voice note.\n\n" +
+    "Just talk to me like you would to a friend. You can type, send a voice note, or send a photo of a receipt.\n\n" +
     "*Tell me what you spent or received:*\n" +
     "• \"I spent 2,000 on taxi and 5,000 on food\"\n" +
     "• \"I received 50,000 for my salary\"\n\n" +

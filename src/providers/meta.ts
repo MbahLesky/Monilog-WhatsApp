@@ -30,14 +30,16 @@ interface MetaWebhookBody {
           text?: { body?: string };
           interactive?: { type?: string; button_reply?: { id?: string; title?: string } };
           audio?: { id?: string; mime_type?: string };
+          image?: { id?: string; mime_type?: string; caption?: string };
+          document?: { id?: string; mime_type?: string; caption?: string };
         }>;
       };
     }>;
   }>;
 }
 
-/** Several minutes of WhatsApp voice (Opus); keeps the Gemini request under its 20 MB limit. */
-const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+/** Any WhatsApp photo or several minutes of voice; keeps the Gemini request under its 20 MB limit. */
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
 
 /**
  * Download a media file a user sent: look up its short-lived URL by media id,
@@ -61,7 +63,7 @@ export async function downloadMedia(mediaId: string): Promise<Buffer | null> {
       return null;
     }
     const { url, file_size: size } = (await lookup.json()) as { url?: string; file_size?: number | string };
-    if (!url || Number(size ?? 0) > MAX_AUDIO_BYTES) {
+    if (!url || Number(size ?? 0) > MAX_MEDIA_BYTES) {
       console.error(`Meta media not usable (has url: ${!!url}, size: ${size}).`);
       return null;
     }
@@ -72,7 +74,7 @@ export async function downloadMedia(mediaId: string): Promise<Buffer | null> {
       return null;
     }
     const bytes = Buffer.from(await file.arrayBuffer());
-    return bytes.length > 0 && bytes.length <= MAX_AUDIO_BYTES ? bytes : null;
+    return bytes.length > 0 && bytes.length <= MAX_MEDIA_BYTES ? bytes : null;
   } catch (error) {
     console.error("Meta media download threw", error);
     return null;
@@ -134,6 +136,18 @@ export const metaProvider: WhatsAppProvider = {
             // Gemini wants the bare type, without WhatsApp's "; codecs=opus".
             const mimeType = (message.audio?.mime_type ?? "audio/ogg").split(";")[0]!.trim();
             messages.push({ from, voice: { mimeType, load: () => downloadMedia(audioId) } });
+            continue;
+          }
+          // Photos sent in full quality arrive as documents.
+          const image =
+            message.type === "image" ? message.image : message.type === "document" ? message.document : undefined;
+          const imageId = image?.id;
+          const imageType = (image?.mime_type ?? (message.type === "image" ? "image/jpeg" : "")).split(";")[0]!.trim();
+          if (from && imageId && imageType.startsWith("image/")) {
+            messages.push({
+              from,
+              photo: { mimeType: imageType, caption: (image.caption ?? "").trim(), load: () => downloadMedia(imageId) }
+            });
             continue;
           }
           if (message.type !== "text") continue;

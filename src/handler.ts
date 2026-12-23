@@ -4,7 +4,7 @@ import { linkPhoneNumberWithCode, resolveUid, toE164 } from "./identity.ts";
 import { computeBalance, createTransaction, getCurrency } from "./ledger.ts";
 import { parseMessage, parseMultiLineMessage } from "./parser.ts";
 import {
-  parseReceiptImage,
+  parseReceiptPhoto,
   parseTextTransactions,
   parseVoiceNote,
   type ParsedTextTransaction
@@ -31,8 +31,8 @@ export interface InboundMessage {
   buttonId?: string;
   /** A voice note; its audio is fetched only when it is going to be used. */
   voice?: { mimeType: string; load: () => Promise<Buffer | null> };
-  mediaBuffer?: Buffer;
-  mediaMimeType?: string;
+  /** A photo, with the caption typed under it; fetched only when it is going to be used. */
+  photo?: { mimeType: string; caption: string; load: () => Promise<Buffer | null> };
 }
 
 /**
@@ -60,26 +60,8 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
 
     const currency = await getCurrency(uid);
 
-    // 1. Process Multimodal Receipt Image
-    if (message.mediaBuffer && message.mediaMimeType?.startsWith("image/")) {
-      const receipt = await parseReceiptImage(message.mediaBuffer, message.mediaMimeType);
-      if (!receipt) {
-        return {
-          text: "📸 Received image, but could not detect a valid receipt or total amount. Please ensure the receipt is legible and try again."
-        };
-      }
-      const logCmd: LogCommand = {
-        kind: "log",
-        type: "expense",
-        amount: receipt.amount,
-        categoryId: null,
-        categoryToken: receipt.category ?? null,
-        accountHint: null,
-        transactionDate: new Date().toISOString(),
-        description: receipt.note || "Receipt expense"
-      };
-      return await askToConfirm(uid, currency, [logCmd], { heading: "🧾 *Receipt Detected!*" });
-    }
+    // 1. Process Receipt Photo
+    if (message.photo) return await handlePhoto(message.from, uid, currency, message.photo);
 
     // 2. Process Voice Note
     if (message.voice) return await handleVoiceNote(message.from, uid, currency, message.voice);
@@ -179,6 +161,34 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
   }
 }
 
+/** Read a photo of a receipt and ask before saving what it shows. */
+async function handlePhoto(
+  from: string,
+  uid: string,
+  currency: string,
+  photo: NonNullable<InboundMessage["photo"]>
+): Promise<BotReply> {
+  const image = await photo.load();
+  const receipt = image ? await parseReceiptPhoto(image, photo.mimeType, photo.caption) : null;
+
+  if (receipt && receipt.transactions.length > 0) {
+    const other = receipt.currency && receipt.currency !== currency ? receipt.currency : null;
+    const heading =
+      "🧾 Here is what I read on your receipt. Please check the amount." +
+      (other ? `\n⚠️ It seems to be in ${other}, but your account uses ${currency}. I did not convert it.` : "");
+    const replaced = !!(await getPendingConfirmation(uid));
+    return await askToConfirm(uid, currency, receipt.transactions.map(toLogCommand), { heading, replaced });
+  }
+
+  // No receipt to read, but the caption may say it all ("2,000 taxi").
+  if (photo.caption) return await handleMessage({ from, text: photo.caption });
+  return {
+    text: receipt
+      ? '🧾 I couldn\'t find a total in that photo. Please send a clear photo of the whole receipt, or just tell me, like "I spent 2,000 on food".'
+      : "🧾 Sorry, I couldn't open that photo. Please try again, or type what you spent."
+  };
+}
+
 /** Listen to a voice note, then act on it as if the user had typed it. */
 async function handleVoiceNote(
   from: string,
@@ -261,6 +271,6 @@ function unlinkedText(e164: string): string {
     `*How to connect:*\n` +
     `1. Sign in with this phone number in the Moniilog app, or\n` +
     `2. In the Moniilog app, go to Settings → Link WhatsApp, and reply here with: *LINK <6-digit-code>*\n\n` +
-    `Once linked, just tell me what you spent or received, like "I spent 2,000 on taxi". You can type or send a voice note.`
+    `Once linked, just tell me what you spent or received, like "I spent 2,000 on taxi". You can type, send a voice note, or send a photo of a receipt.`
   );
 }
