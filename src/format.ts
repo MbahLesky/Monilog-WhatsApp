@@ -36,7 +36,7 @@ export function formatMoney(amount: number, currency: string): string {
   return `${symbol}${formatted}`;
 }
 
-const AMOUNT_PATTERN = /^([+-])?(\d+(?:[.,]\d+)?)(k|m)?(?:f|fcfa|cfa|xaf|frs?)?$/i;
+const AMOUNT_PATTERN = /^([+-])?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(k|m)?(?:f|fcfa|cfa|xaf|frs?)?$/i;
 
 export interface ParsedAmount {
   amount: number;
@@ -45,7 +45,7 @@ export interface ParsedAmount {
 
 /**
  * Parse one token as a money amount. Supports optional sign, decimals with "."
- * or ",", and "k"/"m" multipliers, plus a trailing currency word (5000fcfa).
+ * or ",", thousands groups (2,000), and "k"/"m" multipliers, plus a trailing currency word (5000fcfa).
  * Returns null if the token is not an amount.
  */
 export function parseAmountToken(token: string): ParsedAmount | null {
@@ -53,7 +53,9 @@ export function parseAmountToken(token: string): ParsedAmount | null {
   if (!match) return null;
 
   const [, sign, digits, multiplier] = match;
-  let amount = Number(digits!.replace(",", "."));
+  // "2,000" and "1.500.000" group thousands; "2.5" and "2,5k" are decimals.
+  const grouped = !multiplier && /^\d{1,3}([.,]\d{3})+$/.test(digits!);
+  let amount = Number(grouped ? digits!.replace(/[.,]/g, "") : digits!.replace(",", "."));
   if (!Number.isFinite(amount)) return null;
   if (multiplier?.toLowerCase() === "k") amount *= 1_000;
   if (multiplier?.toLowerCase() === "m") amount *= 1_000_000;

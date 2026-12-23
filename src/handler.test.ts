@@ -205,3 +205,28 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
     });
   });
 });
+
+describe("help message", () => {
+  const from = "+237699999999";
+
+  beforeEach(() => resetPendingStore());
+
+  it("greets back, and asks to try again when it doesn't understand", async () => {
+    expect((await handleMessage({ from, text: "Hi" })).text).toContain("I am *Moniilog*, your money assistant");
+    expect((await handleMessage({ from, text: "blue elephants" })).text).toContain("didn't understand that. Could you try again?");
+  });
+
+  it("chats while an entry waits, without dropping or saving it", async () => {
+    await handleMessage({ from, text: "-5000 food" });
+    const reply = await handleMessage({ from, text: "thank you" });
+    expect(reply.text).toContain("You're welcome");
+    expect(reply.buttons).toHaveLength(2);
+  });
+
+  it("explains the bot in plain sentences, without sign-and-amount commands", async () => {
+    const { text } = await handleMessage({ from: "+237699999999", text: "help" });
+    expect(text).toContain("voice note");
+    expect(text).toContain("I spent 2,000 on taxi and 5,000 on food");
+    expect(text).not.toMatch(/[-+]\d/);
+  });
+});

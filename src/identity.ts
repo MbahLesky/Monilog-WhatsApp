@@ -52,7 +52,7 @@ export async function linkPhoneNumberWithCode(
     if (data?.status === "ok") {
       return {
         success: true,
-        message: "✅ Success! Your WhatsApp number is now linked to your Moniilog account. You can now log transactions like `-5000 food` or send `balance`."
+        message: "✅ Success! Your WhatsApp number is now linked to your Moniilog account. Now just tell me what you spent or received, like \"I spent 2,000 on taxi\", or type *help*."
       };
     }
 

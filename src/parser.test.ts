@@ -133,10 +133,52 @@ describe("parseMessage — commands", () => {
     });
   });
 
-  it("treats greetings and blanks as help", () => {
+  it.each([
+    ["Hi!", "greeting"],
+    ["hello there", "greeting"],
+    ["Good morning", "greeting"],
+    ["Hi, how are you?", "how_are_you"],
+    ["Hi\nHow are you?", "how_are_you"],
+    ["Ça va ?", "how_are_you"],
+    ["What's your name?", "who_are_you"],
+    ["Thank you so much 🙏", "thanks"],
+    ["Bye", "bye"],
+    ["ok", "okay"]
+  ])("chats back to %j", (text, topic) => {
+    expect(parseMultiLineMessage(text)).toEqual({ kind: "command", command: { kind: "chat", topic } });
+  });
+
+  it("treats blanks as help", () => {
     expect(parseMessage("help").kind).toBe("help");
-    expect(parseMessage("hello").kind).toBe("help");
     expect(parseMessage("   ").kind).toBe("help");
+  });
+
+  it("answers the questions the help message suggests", () => {
+    expect(parseMessage("What is my balance?").kind).toBe("balance");
+    expect(parseMessage("How much money do I have left?").kind).toBe("balance");
+    expect(parseMessage("How much did I spend on food this month?")).toMatchObject({
+      kind: "spent",
+      categoryId: "cat-exp-food",
+      period: "month"
+    });
+    expect(parseMessage("how much have I spent on food?")).toMatchObject({
+      kind: "spent",
+      categoryId: "cat-exp-food"
+    });
+  });
+
+  it("reads thousands separators, keeping decimals", () => {
+    expect(parseMessage("I received 50,000 for my salary")).toMatchObject({ type: "income", amount: 50000 });
+    expect(parseMessage("spent 1.500.000 on rent")).toMatchObject({ amount: 1500000 });
+    expect(parseMessage("2,5k taxi")).toMatchObject({ amount: 2500 });
+    expect(parseMessage("2.5 taxi")).toMatchObject({ amount: 2.5 });
+    expect(parseMessage("how much i have spent on food")).toMatchObject({ kind: "spent" });
+  });
+
+  it("reads the message that follows a greeting", () => {
+    expect(parseMessage("Hi, what is my balance?").kind).toBe("balance");
+    expect(parseMessage("Hello I spent 2,000 on taxi")).toMatchObject({ kind: "log", amount: 2000 });
+    expect(parseMessage("Hi I took a taxi for two thousand").kind).toBe("unknown");
   });
 
   it("falls back to unknown when there is no amount or command", () => {
