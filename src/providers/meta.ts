@@ -29,10 +29,54 @@ interface MetaWebhookBody {
           type?: string;
           text?: { body?: string };
           interactive?: { type?: string; button_reply?: { id?: string; title?: string } };
+          audio?: { id?: string; mime_type?: string };
         }>;
       };
     }>;
   }>;
+}
+
+/** Several minutes of WhatsApp voice (Opus); keeps the Gemini request under its 20 MB limit. */
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Download a media file a user sent: look up its short-lived URL by media id,
+ * then fetch the bytes. Both calls need the access token. Returns null on failure.
+ */
+export async function downloadMedia(mediaId: string): Promise<Buffer | null> {
+  const { accessToken } = config.meta;
+  if (!accessToken) {
+    console.error("META_ACCESS_TOKEN not set; cannot download media.");
+    return null;
+  }
+  const headers = { Authorization: `Bearer ${accessToken}` };
+
+  try {
+    const lookup = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}`,
+      { headers }
+    );
+    if (!lookup.ok) {
+      console.error(`Meta media lookup failed (${lookup.status}): ${await lookup.text()}`);
+      return null;
+    }
+    const { url, file_size: size } = (await lookup.json()) as { url?: string; file_size?: number | string };
+    if (!url || Number(size ?? 0) > MAX_AUDIO_BYTES) {
+      console.error(`Meta media not usable (has url: ${!!url}, size: ${size}).`);
+      return null;
+    }
+
+    const file = await fetch(url, { headers });
+    if (!file.ok) {
+      console.error(`Meta media download failed (${file.status}).`);
+      return null;
+    }
+    const bytes = Buffer.from(await file.arrayBuffer());
+    return bytes.length > 0 && bytes.length <= MAX_AUDIO_BYTES ? bytes : null;
+  } catch (error) {
+    console.error("Meta media download threw", error);
+    return null;
+  }
 }
 
 /**
@@ -82,6 +126,14 @@ export const metaProvider: WhatsAppProvider = {
           const button = message.type === "interactive" ? message.interactive?.button_reply : undefined;
           if (from && button?.id) {
             messages.push({ from, text: button.title ?? "", buttonId: button.id });
+            continue;
+          }
+          const audioId = message.type === "audio" ? message.audio?.id : undefined;
+          if (from && audioId) {
+            // Downloaded only once the sender is known to have a linked account.
+            // Gemini wants the bare type, without WhatsApp's "; codecs=opus".
+            const mimeType = (message.audio?.mime_type ?? "audio/ogg").split(";")[0]!.trim();
+            messages.push({ from, voice: { mimeType, load: () => downloadMedia(audioId) } });
             continue;
           }
           if (message.type !== "text") continue;
