@@ -17,6 +17,7 @@
 - ~~[x] **BOT-013:** Reply clearly when a `LINK <code>` targets a number already linked to another account (`phone_in_use`, needs Platform migration `0005`)~~
 - ~~[x] **BOT-015:** Tappable Yes/No reply buttons on every confirmation (typed YES/NO still works)~~
 - ~~[x] **BOT-016:** Voice notes: download the audio from Meta, transcribe it with Gemini, show what was heard, and confirm before saving~~
+- ~~[x] **BOT-014:** Receipt photos: download the photo from Meta, read the total, shop and date with Gemini, and confirm before saving~~
 
 ---
 
@@ -29,5 +30,4 @@
 ## 3. Proposed Upcoming Tasks (Pending Approval)
 - [ ] **BOT-011: 24/7 Cloud Deployment**: Run the bot as a free Supabase Edge Function (`whatsapp-webhook`) with pending confirmations stored in Supabase (Platform migration 0006). Code done; deploy steps in README.
 - [ ] **BOT-013: Gemini Free-Form Messages**: Send every non-command message to Gemini so sentences like "500 francs for transport, received 5,000 for business" become separate entries, confirmed with YES/NO before saving. Falls back to the rule parser when Gemini is off.
-- [ ] **BOT-014: WhatsApp Receipt Photos**: Download images from the Meta Graph API (as voice notes already do) so the existing Gemini receipt parsing actually runs.
 - [ ] **BOT-012: Multi-Currency Message Parsing**: Detect and parse multiple currency symbols/codes in incoming messages.
