@@ -85,8 +85,7 @@ app.post("/webhook/whatsapp", async (req, res) => {
 
   const replies: OutboundReply[] = [];
   for (const message of messages) {
-    const text = await handleMessage(message);
-    replies.push({ to: message.from, text });
+    replies.push({ to: message.from, ...(await handleMessage(message)) });
   }
 
   const reply = await provider.sendReplies(replies);

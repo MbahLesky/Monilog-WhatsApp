@@ -59,7 +59,7 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
       text: "-5000 food lunch\n-2000 taxi\n+50000 salary"
     };
 
-    const reply = await handleMessage(inbound);
+    const { text: reply } = await handleMessage(inbound);
 
     // Should NOT have created transactions in DB yet
     expect(mockTransactions).toHaveLength(0);
@@ -86,7 +86,7 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
     expect(mockTransactions).toHaveLength(0);
 
     // 2. Reply 1 to confirm
-    const confirmReply = await handleMessage({
+    const { text: confirmReply } = await handleMessage({
       from: sender,
       text: "1"
     });
@@ -114,7 +114,7 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
     expect(mockTransactions).toHaveLength(0);
 
     // 2. Reply cancel
-    const cancelReply = await handleMessage({
+    const { text: cancelReply } = await handleMessage({
       from: sender,
       text: "cancel"
     });
@@ -131,7 +131,7 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
       text: "-5000 food"
     });
 
-    const balanceReply = await handleMessage({
+    const { text: balanceReply } = await handleMessage({
       from: sender,
       text: "balance"
     });
@@ -144,7 +144,7 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
   it("returns line-specific error when a multi-line message has an invalid line", async () => {
     const sender = "+237699999999";
 
-    const reply = await handleMessage({
+    const { text: reply } = await handleMessage({
       from: sender,
       text: "-5000 food\njust walking outside\n-2000 taxi"
     });
@@ -156,7 +156,52 @@ describe("WhatsApp Handler Multi-Line & Confirmation Workflow", () => {
   });
 
   it("treats WhatsApp command-menu text like /balance as the plain command", async () => {
-    const reply = await handleMessage({ from: "+237699999999", text: "/balance" });
+    const { text: reply } = await handleMessage({ from: "+237699999999", text: "/balance" });
     expect(reply).toContain("Your balance is 100,000 FCFA.");
+  });
+
+  describe("Yes/No buttons", () => {
+    const from = "+237699999999";
+    const tap = (buttonId: string) => handleMessage({ from, text: "✅ Yes, save", buttonId });
+
+    it("saves on a Yes tap, and a second tap saves nothing more", async () => {
+      const { buttons } = await handleMessage({ from, text: "-5000 food" });
+      expect(buttons).toHaveLength(2);
+
+      expect((await tap(buttons![0]!.id)).text).toContain("Transaction Saved");
+      expect(mockTransactions).toHaveLength(1);
+
+      expect((await tap(buttons![0]!.id)).text).toContain("no longer active");
+      expect(mockTransactions).toHaveLength(1);
+    });
+
+    it("discards on a No tap", async () => {
+      const { buttons } = await handleMessage({ from, text: "-5000 food" });
+      expect((await tap(buttons![1]!.id)).text).toContain("Transaction cancelled");
+      expect(mockTransactions).toHaveLength(0);
+    });
+
+    it("ignores buttons of an entry that was replaced, keeping the new one pending", async () => {
+      const now = vi.spyOn(Date, "now");
+      const base = Date.parse("2026-12-23T10:00:00Z");
+      now.mockReturnValue(base);
+      const old = await handleMessage({ from, text: "-5000 food" });
+      now.mockReturnValue(base + 5000);
+      await handleMessage({ from, text: "-2000 taxi" });
+
+      expect((await tap(old.buttons![0]!.id)).text).toContain("no longer active");
+      expect(mockTransactions).toHaveLength(0);
+
+      await handleMessage({ from, text: "yes" });
+      expect(mockTransactions).toHaveLength(1);
+      expect(mockTransactions[0].amount).toBe(2000);
+      now.mockRestore();
+    });
+
+    it("offers the buttons again on the pending reminder, not on plain answers", async () => {
+      expect((await handleMessage({ from, text: "balance" })).buttons).toBeUndefined();
+      await handleMessage({ from, text: "-5000 food" });
+      expect((await handleMessage({ from, text: "balance" })).buttons).toHaveLength(2);
+    });
   });
 });

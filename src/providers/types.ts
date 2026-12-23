@@ -1,5 +1,6 @@
 import type { ProviderName } from "../config.ts";
 import type { InboundMessage } from "../handler.ts";
+import type { BotReply } from "../types.ts";
 
 export interface SignatureInput {
   rawBody: string;
@@ -16,9 +17,8 @@ export interface ParseInput {
   body: unknown;
 }
 
-export interface OutboundReply {
+export interface OutboundReply extends BotReply {
   to: string;
-  text: string;
 }
 
 /** Framework-neutral HTTP answer to the webhook call (Express or Deno.serve). */
@@ -41,7 +41,7 @@ export interface WhatsAppProvider {
   /** Verify the inbound request signature against the shared secret. */
   verifySignature(input: SignatureInput): boolean;
 
-  /** Extract inbound text messages from a POST webhook (empty = ignore). */
+  /** Extract inbound messages (text and button taps) from a POST webhook (empty = ignore). */
   parseInbound(input: ParseInput): InboundMessage[];
 
   /**
