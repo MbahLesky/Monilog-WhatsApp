@@ -255,6 +255,8 @@ function parseEdit(tokens: string[], originalTokens: string[]): Command {
 
   if (!field) return { kind: "unknown" };
 
+  // "change amount to 6000" means the same as "edit amount 6000".
+  if (["to", ":", "="].includes(tokens[index + 1] ?? "")) index += 1;
   const valueTokens = originalTokens.slice(index + 1);
   const value = field === "note" ? valueTokens.join(" ") : valueTokens[0] ?? "";
   if (!value) return { kind: "unknown" };

@@ -16,7 +16,10 @@ let mockBalance = 100000;
 
 vi.mock("./ledger.ts", () => ({
   getCurrency: vi.fn(async () => "XAF"),
-  resolveAccountId: vi.fn(async () => "acc-cash"),
+  resolveAccount: vi.fn(async () => ({ id: "acc-cash", name: "Cash", matched: true })),
+  getAccounts: vi.fn(async () => []),
+  getCategories: vi.fn(async () => []),
+  findAccount: vi.fn(() => null),
   resolveCategoryId: vi.fn(async (_uid, input) => {
     if (input.categoryToken === "food" || input.categoryId === "cat-exp-food") return "cat-food";
     if (input.categoryToken === "taxi" || input.categoryId === "cat-exp-transport") return "cat-taxi";

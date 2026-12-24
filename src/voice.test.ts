@@ -16,10 +16,13 @@ vi.mock("./identity.ts", () => ({
 
 vi.mock("./ledger.ts", () => ({
   getCurrency: vi.fn(async () => "XAF"),
-  resolveAccountId: vi.fn(async () => "acc-cash"),
+  resolveAccount: vi.fn(async () => ({ id: "acc-cash", name: "Cash", matched: true })),
+  getAccounts: vi.fn(async () => []),
+  getCategories: vi.fn(async () => []),
+  findAccount: vi.fn(() => null),
   resolveCategoryId: vi.fn(async (_uid: string, input: { categoryId: string | null }) => input.categoryId),
   categoryNameFor: vi.fn(async () => "Transport"),
-  createTransaction: vi.fn(),
+  createTransaction: vi.fn(async () => ({ id: "tx-1" })),
   computeBalance: vi.fn(async () => 98000)
 }));
 

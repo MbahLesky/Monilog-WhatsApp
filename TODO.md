@@ -18,6 +18,7 @@
 - ~~[x] **BOT-015:** Tappable Yes/No reply buttons on every confirmation (typed YES/NO still works)~~
 - ~~[x] **BOT-016:** Voice notes: download the audio from Meta, transcribe it with Gemini, show what was heard, and confirm before saving~~
 - ~~[x] **BOT-014:** Receipt photos: download the photo from Meta, read the total, shop and date with Gemini, and confirm before saving~~
+- ~~[x] **BOT-017:** Follow-up changes: while an entry waits for YES, or within an hour of saving it, "use my savings account", "it was yesterday" or "add description: lunch" (typed or spoken) changes that entry; the account is shown on every confirmation~~
 
 ---
 

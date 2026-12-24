@@ -184,6 +184,10 @@ export const ACCOUNT_HINTS: AccountHint[] = [
   {
     aliases: ["momo", "mobilemoney", "mtn", "orange", "om", "wave", "wallet"],
     accountType: "mobile_money"
+  },
+  {
+    aliases: ["savings", "saving", "epargne"],
+    accountType: "savings"
   }
 ];
 

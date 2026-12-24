@@ -255,6 +255,10 @@ function helpText(): string {
     "• \"I spent 2,000 on taxi and 5,000 on food\"\n" +
     "• \"I received 50,000 for my salary\"\n\n" +
     "I'll show you what I understood, and I only save it when you say *Yes*.\n\n" +
+    "*Something to change or add?* Just tell me, before or after you save:\n" +
+    "• \"Use my savings account\"\n" +
+    "• \"It was yesterday\"\n" +
+    "• \"Add the description: lunch with Paul\"\n\n" +
     "*Ask me about your money:*\n" +
     "• \"What is my balance?\"\n" +
     "• \"How much did I spend on food this month?\"\n\n" +
