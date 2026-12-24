@@ -1,26 +1,38 @@
 import { config } from "./config.ts";
 import { supabase } from "./supabase.ts";
 import { formatDateLabel, formatMoney, normalizeText } from "./format.ts";
-import { categoryNameFor, resolveAccountId, resolveCategoryId } from "./ledger.ts";
+import { categoryNameFor, resolveAccount, resolveCategoryId } from "./ledger.ts";
 import type { LogCommand, ReplyButton, TransactionType } from "./types.ts";
 
 export interface StagedTransaction {
   type: TransactionType;
   amount: number;
   accountId: string;
+  accountName?: string;
+  /** The account the user asked for, when they have none like it. */
+  unknownAccount?: string;
   categoryId: string | null;
   categoryName: string;
   description: string;
   transactionDate: string;
 }
 
+/** An entry already in the ledger. */
+export interface SavedEntry extends StagedTransaction {
+  id: string;
+}
+
 export interface PendingConfirmation {
+  /** Entries waiting for YES; empty once they are saved. */
   transactions: StagedTransaction[];
+  /** What the last YES saved, so "use my savings account" still works after it. */
+  saved?: SavedEntry[];
   currency: string;
   createdAt: number;
 }
 
 const CONFIRMATION_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL
+const SAVED_TTL_MS = 60 * 60 * 1000; // saved entries stay changeable by chat for an hour
 const PENDING_TABLE = "whatsapp_pending_confirmations";
 const memoryStore = new Map<string, PendingConfirmation>();
 
@@ -29,7 +41,7 @@ function useDatabase(): boolean {
 }
 
 function isExpired(session: PendingConfirmation): boolean {
-  return Date.now() - session.createdAt > CONFIRMATION_TTL_MS;
+  return Date.now() - session.createdAt > (session.saved ? SAVED_TTL_MS : CONFIRMATION_TTL_MS);
 }
 
 /**
@@ -38,6 +50,25 @@ function isExpired(session: PendingConfirmation): boolean {
  * in-memory map is only used when no database is configured (tests, local dev).
  */
 export async function getPendingConfirmation(uid: string): Promise<PendingConfirmation | null> {
+  const session = await loadSession(uid);
+  return session?.saved ? null : session;
+}
+
+/** The entries saved by the last YES, while they can still be changed by chat. */
+export async function getRecentlySaved(uid: string): Promise<SavedEntry[]> {
+  return (await loadSession(uid))?.saved ?? [];
+}
+
+/** Never throws: the entries are already saved, so forgetting them is harmless. */
+export async function rememberSaved(uid: string, currency: string, saved: SavedEntry[]): Promise<void> {
+  try {
+    await setPendingConfirmation(uid, { transactions: [], saved, currency, createdAt: Date.now() });
+  } catch (error) {
+    console.error("rememberSaved failed:", error);
+  }
+}
+
+async function loadSession(uid: string): Promise<PendingConfirmation | null> {
   let session: PendingConfirmation | null = null;
 
   if (useDatabase()) {
@@ -157,7 +188,7 @@ export async function stageTransactions(
   const staged: StagedTransaction[] = [];
 
   for (const cmd of commands) {
-    const accountId = await resolveAccountId(uid, cmd.accountHint);
+    const account = await resolveAccount(uid, cmd.accountHint);
     const categoryId = await resolveCategoryId(uid, {
       categoryId: cmd.categoryId,
       categoryToken: cmd.categoryToken,
@@ -170,7 +201,9 @@ export async function stageTransactions(
     staged.push({
       type: cmd.type,
       amount: cmd.amount,
-      accountId,
+      accountId: account.id,
+      accountName: account.name,
+      ...(!account.matched && cmd.accountHint ? { unknownAccount: cmd.accountHint } : {}),
       categoryId,
       categoryName: categoryName || (cmd.type === "income" ? "Income" : "Expense"),
       description,
@@ -179,6 +212,35 @@ export async function stageTransactions(
   }
 
   return staged;
+}
+
+/** One line per entry, then the account (or the account on each line when they differ). */
+export function formatEntries(transactions: StagedTransaction[], currency: string): string {
+  const count = transactions.length;
+  const accounts = new Set(transactions.map((tx) => tx.accountName ?? ""));
+  const lines = transactions.map((tx, idx) => {
+    const icon = tx.type === "income" ? "🟢" : "🔴";
+    const sign = tx.type === "income" ? "+" : "-";
+    const amountStr = `${sign}${formatMoney(tx.amount, currency)}`;
+    const note =
+      tx.description && tx.description.toLowerCase() !== tx.categoryName.toLowerCase()
+        ? ` (${tx.description})`
+        : "";
+    const isToday = formatDateLabel(tx.transactionDate) === "today";
+    const dateSuffix = isToday ? "" : ` · 🗓 ${formatDateLabel(tx.transactionDate)}`;
+
+    const accountSuffix = accounts.size > 1 && tx.accountName ? ` · 👛 ${tx.accountName}` : "";
+
+    return count > 1
+      ? `${idx + 1}. ${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}${accountSuffix}`
+      : `${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}${accountSuffix}`;
+  });
+
+  const shared = accounts.size === 1 ? transactions[0]?.accountName : undefined;
+  if (shared) lines.push(`👛 Account: *${shared}*`);
+  const unknown = new Set(transactions.flatMap((tx) => (tx.unknownAccount ? [tx.unknownAccount] : [])));
+  for (const name of unknown) lines.push(`⚠️ I couldn't find an account called "${name}", so I used your main one.`);
+  return lines.join("\n");
 }
 
 export function formatConfirmationPrompt(
@@ -197,22 +259,6 @@ export function formatConfirmationPrompt(
       totalExpense += tx.amount;
     }
   }
-
-  const lines = transactions.map((tx, idx) => {
-    const icon = tx.type === "income" ? "🟢" : "🔴";
-    const sign = tx.type === "income" ? "+" : "-";
-    const amountStr = `${sign}${formatMoney(tx.amount, currency)}`;
-    const note =
-      tx.description && tx.description.toLowerCase() !== tx.categoryName.toLowerCase()
-        ? ` (${tx.description})`
-        : "";
-    const isToday = formatDateLabel(tx.transactionDate) === "today";
-    const dateSuffix = isToday ? "" : ` · 🗓 ${formatDateLabel(tx.transactionDate)}`;
-
-    return count > 1
-      ? `${idx + 1}. ${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}`
-      : `${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}`;
-  });
 
   let additionsSummary = "";
   if (count > 1) {
@@ -242,11 +288,12 @@ export function formatConfirmationPrompt(
 
   return (
     `${title}${replacedNotice}\n` +
-    lines.join("\n") +
+    formatEntries(transactions, currency) +
     `\n` +
     additionsSummary +
     `\n\nReply *YES* (or *1*) to save.` +
-    `\nReply *NO* (or *cancel*) to discard.`
+    `\nReply *NO* (or *cancel*) to discard.` +
+    `\n\n✏️ Something to change? Just tell me, like "use my savings account" or "it was yesterday".`
   );
 }
 
@@ -259,25 +306,9 @@ export function formatExecutedSummary(
   const heading =
     count > 1 ? `✅ *${count} Transactions Saved!*` : `✅ *Transaction Saved!*`;
 
-  const lines = transactions.map((tx, idx) => {
-    const icon = tx.type === "income" ? "🟢" : "🔴";
-    const sign = tx.type === "income" ? "+" : "-";
-    const amountStr = `${sign}${formatMoney(tx.amount, currency)}`;
-    const note =
-      tx.description && tx.description.toLowerCase() !== tx.categoryName.toLowerCase()
-        ? ` (${tx.description})`
-        : "";
-    const isToday = formatDateLabel(tx.transactionDate) === "today";
-    const dateSuffix = isToday ? "" : ` · 🗓 ${formatDateLabel(tx.transactionDate)}`;
-
-    return count > 1
-      ? `${idx + 1}. ${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}`
-      : `${icon} ${amountStr} · ${tx.categoryName}${note}${dateSuffix}`;
-  });
-
   return (
     `${heading}\n\n` +
-    lines.join("\n") +
+    formatEntries(transactions, currency) +
     `\n\n💰 *Updated Balance:* ${formatMoney(newBalance, currency)}`
   );
 }

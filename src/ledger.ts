@@ -1,7 +1,7 @@
 import { supabase } from "./supabase.ts";
 import { config } from "./config.ts";
 import { normalizeText, nowIso, periodBounds } from "./format.ts";
-import { categorySeedName, matchAccountHint } from "./vocab.ts";
+import { categorySeedName, matchAccountHint, matchCategorySeed } from "./vocab.ts";
 import type {
   AccountDoc,
   CategoryDoc,
@@ -63,23 +63,53 @@ export async function getCategories(uid: string): Promise<CategoryDoc[]> {
   }));
 }
 
+/** "My savings account" and "Savings Account" both become "savings". */
+function accountKey(name: string): string {
+  const plain = normalizeText(name).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const words = plain.split(" ").filter((word) => !/^(my|the|account|acct|mon|ma|le|la|compte)$/.test(word));
+  return words.join(" ") || plain;
+}
+
+/** The account a user means by "savings", "my MoMo account"…, or null when none fits. */
+export function findAccount(accounts: AccountDoc[], hint: string): AccountDoc | null {
+  const key = accountKey(hint);
+  if (!key) return null;
+  const has = (text: string, part: string) => !!part && ` ${text} `.includes(` ${part} `);
+
+  const byName =
+    accounts.find((account) => accountKey(account.name) === key) ??
+    accounts.find((account) => ` ${normalizeText(account.name)}`.includes(` ${key}`)) ??
+    accounts.find((account) => has(key, accountKey(account.name)));
+  if (byName) return byName;
+
+  for (const word of key.split(" ")) {
+    const type = matchAccountHint(word)?.accountType;
+    const byType = type && accounts.find((account) => account.type === type);
+    if (byType) return byType;
+  }
+  return null;
+}
+
+export interface ResolvedAccount {
+  id: string;
+  name: string;
+  /** False when a hint was given but no account fits it, so the default is used. */
+  matched: boolean;
+}
+
 export async function resolveAccountId(uid: string, hint: string | null): Promise<string> {
+  return (await resolveAccount(uid, hint)).id;
+}
+
+export async function resolveAccount(uid: string, hint: string | null): Promise<ResolvedAccount> {
   const accounts = await getAccounts(uid);
 
-  if (hint) {
-    const normalizedHint = normalizeText(hint);
-    const byName = accounts.find((account) => normalizeText(account.name).includes(normalizedHint));
-    if (byName) return byName.id;
-
-    const accountHint = matchAccountHint(normalizedHint);
-    if (accountHint?.accountType) {
-      const byType = accounts.find((account) => account.type === accountHint.accountType);
-      if (byType) return byType.id;
-    }
-  }
+  const named = hint ? findAccount(accounts, hint) : null;
+  if (named) return { id: named.id, name: named.name, matched: true };
+  const matched = !hint;
 
   const preferred = accounts.find((account) => account.isDefault) ?? accounts[0];
-  if (preferred) return preferred.id;
+  if (preferred) return { id: preferred.id, name: preferred.name, matched };
 
   // Fallback: create default cash account if none exists
   const { data: newAccount } = await supabase
@@ -97,7 +127,7 @@ export async function resolveAccountId(uid: string, hint: string | null): Promis
     .select("id")
     .single();
 
-  return newAccount?.id ?? "";
+  return { id: newAccount?.id ?? "", name: "Cash", matched };
 }
 
 export async function resolveCategoryId(
@@ -120,6 +150,16 @@ export async function resolveCategoryId(
   }
 
   return null;
+}
+
+/** The user's category for a word such as "food" or "taxi", or null when none fits. */
+export async function findCategoryId(uid: string, word: string, type: TransactionType): Promise<string | null> {
+  const seed = matchCategorySeed(normalizeText(word));
+  return resolveCategoryId(uid, {
+    categoryId: seed?.type === type ? seed.id : null,
+    categoryToken: word,
+    type
+  });
 }
 
 export interface CreateTransactionInput {
@@ -240,25 +280,35 @@ export async function softDeleteTransaction(uid: string, id: string): Promise<vo
   }
 }
 
+/** Returns false when the entry no longer exists (for example after an undo). */
 export async function updateTransaction(
   uid: string,
   id: string,
-  patch: Partial<Pick<TransactionDoc, "amount" | "categoryId" | "description">>
-): Promise<void> {
+  patch: Partial<
+    Pick<TransactionDoc, "type" | "amount" | "accountId" | "categoryId" | "description" | "transactionDate">
+  >
+): Promise<boolean> {
   const updatePayload: Record<string, unknown> = { updated_at: nowIso() };
   if (patch.amount !== undefined) updatePayload.amount_minor = Math.round(patch.amount * 100);
   if (patch.categoryId !== undefined) updatePayload.category_id = patch.categoryId;
   if (patch.description !== undefined) updatePayload.description = patch.description;
 
-  const { error } = await supabase
+  if (patch.type !== undefined) updatePayload.type = patch.type;
+  if (patch.accountId !== undefined) updatePayload.account_id = patch.accountId;
+  if (patch.transactionDate !== undefined) updatePayload.transaction_date = patch.transactionDate;
+
+  const { data, error } = await supabase
     .from("transactions")
     .update(updatePayload)
     .eq("id", id)
-    .eq("user_id", uid);
+    .eq("user_id", uid)
+    .is("deleted_at", null)
+    .select("id");
 
   if (error) {
     throw new Error(`Failed to update transaction: ${error.message}`);
   }
+  return (data ?? []).length > 0;
 }
 
 export async function computeBalance(uid: string): Promise<number> {

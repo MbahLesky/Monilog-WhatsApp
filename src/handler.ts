@@ -1,7 +1,8 @@
 import type { Buffer } from "node:buffer";
 import { executeCommand } from "./commands.ts";
 import { linkPhoneNumberWithCode, resolveUid, toE164 } from "./identity.ts";
-import { computeBalance, createTransaction, getCurrency } from "./ledger.ts";
+import { applyChanges, readFollowUp } from "./followup.ts";
+import { computeBalance, createTransaction, getCurrency, updateTransaction } from "./ledger.ts";
 import { parseMessage, parseMultiLineMessage } from "./parser.ts";
 import {
   parseReceiptPhoto,
@@ -12,16 +13,23 @@ import {
 import {
   clearPendingConfirmation,
   formatConfirmationPrompt,
+  formatEntries,
   formatExecutedSummary,
   getPendingConfirmation,
+  getRecentlySaved,
   isCancelToken,
   isConfirmToken,
   parseDecisionButton,
+  rememberSaved,
   setPendingConfirmation,
   stageTransactions,
-  yesNoButtons
+  yesNoButtons,
+  type PendingConfirmation,
+  type SavedEntry,
+  type StagedTransaction
 } from "./confirmation.ts";
 import { matchSmallTalk, smallTalkReply } from "./smalltalk.ts";
+import { formatMoney } from "./format.ts";
 import type { BotReply, LogCommand } from "./types.ts";
 
 export interface InboundMessage {
@@ -74,7 +82,7 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
     const tap = message.buttonId ? parseDecisionButton(message.buttonId) : null;
     if (tap && tap.createdAt !== pending?.createdAt) {
       return {
-        text: "⌛ Those buttons are no longer active: that entry was already saved, cancelled, replaced, or it expired. Nothing was changed."
+        text: "⌛ Those buttons are no longer active: that entry was already saved, changed, cancelled, replaced, or it expired. Nothing was changed."
       };
     }
 
@@ -82,8 +90,9 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
       // 3a. User Confirmed
       if (tap?.decision === "yes" || isConfirmToken(rawText)) {
         await clearPendingConfirmation(uid);
+        const saved: SavedEntry[] = [];
         for (const tx of pending.transactions) {
-          await createTransaction(uid, {
+          const { id } = await createTransaction(uid, {
             type: tx.type,
             amount: tx.amount,
             accountId: tx.accountId,
@@ -91,7 +100,9 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
             description: tx.description,
             transactionDate: tx.transactionDate
           });
+          saved.push({ ...tx, id });
         }
+        await rememberSaved(uid, currency, saved);
         const newBalance = await computeBalance(uid);
         return { text: formatExecutedSummary(pending.transactions, currency, newBalance) };
       }
@@ -124,9 +135,15 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
     // 4a. Anything that isn't a plain command (balance, undo, edit…) goes to
     // Gemini first, so natural sentences with several entries are split
     // correctly. If Gemini is off or fails, the rule parser's result is used.
-    const isPlainCommand = parsed.kind === "command" && parsed.command.kind !== "unknown";
+    // "edit amount 6000" while an entry waits is about that entry, not a saved one.
+    const isPlainCommand =
+      parsed.kind === "command" &&
+      parsed.command.kind !== "unknown" &&
+      !(pending && parsed.command.kind === "edit_last");
     if (!isPlainCommand && rawText) {
-      const aiEntries = await parseTextTransactions(rawText);
+      const followUp = await handleFollowUp(uid, currency, rawText, pending);
+      if (followUp.reply) return followUp.reply;
+      const aiEntries = followUp.understood ? null : await parseTextTransactions(rawText);
       if (aiEntries && aiEntries.length > 0) {
         return await askToConfirm(uid, currency, aiEntries.map(toLogCommand), { replaced: !!pending });
       }
@@ -141,14 +158,14 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
     }
 
     // 5. Unrecognized input while confirmation is pending
-    if (pending && parsed.kind === "command" && parsed.command.kind === "unknown") {
+    if (pending && !isPlainCommand) {
       return {
         text:
           `❓ *Confirmation Needed*\n\n` +
           `You have ${pending.transactions.length} transaction(s) awaiting confirmation.\n\n` +
           `• Reply *YES* (or *1*) to save.\n` +
           `• Reply *NO* (or *cancel*) to discard.\n` +
-          `• Or send new transaction line(s) to replace.`,
+          `• Or tell me what to change, like "use my savings account" or "it was yesterday".`,
         buttons: yesNoButtons(pending)
       };
     }
@@ -189,6 +206,71 @@ async function handlePhoto(
   };
 }
 
+/**
+ * Act on a message about the entries the bot has just shown (waiting for YES, or
+ * saved in the last hour): change them, or add one more. `understood` is true
+ * when Gemini read the message, so it needn't be asked again.
+ */
+async function handleFollowUp(
+  uid: string,
+  currency: string,
+  text: string,
+  pending: PendingConfirmation | null
+): Promise<{ reply?: BotReply; understood: boolean }> {
+  const saved = pending ? [] : await getRecentlySaved(uid);
+  const entries = pending?.transactions ?? saved;
+  if (entries.length === 0) return { understood: false };
+
+  const followUp = await readFollowUp(uid, text, entries, !pending);
+  if (!followUp) return { understood: false };
+
+  if (followUp.intent === "add" || followUp.intent === "new") {
+    const commands = followUp.transactions.map(toLogCommand);
+    const keep = pending && followUp.intent === "add" ? pending.transactions : undefined;
+    return { understood: true, reply: await askToConfirm(uid, currency, commands, { replaced: !!pending && !keep, keep }) };
+  }
+  if (followUp.intent === "other") return { understood: true };
+
+  const result = await applyChanges(uid, currency, entries, followUp.changes);
+  const problems = result.problems.map((problem) => `⚠️ ${problem}`).join("\n");
+
+  if (pending) {
+    const session = { transactions: result.entries, currency, createdAt: Date.now() };
+    await setPendingConfirmation(uid, session);
+    const heading = result.changed.length > 0 ? "✏️ Okay, I changed that. Is it right now?" : "";
+    const parts = [heading, problems, formatConfirmationPrompt(session.transactions, currency)];
+    return { understood: true, reply: { text: parts.filter(Boolean).join("\n\n"), buttons: yesNoButtons(session) } };
+  }
+
+  // Saved entries change straight away; the reply shows old and new values.
+  const updated = result.entries as SavedEntry[];
+  for (const index of new Set(result.changed.map((change) => change.index))) {
+    const before = entries[index]!;
+    const { id, type, amount, accountId, categoryId, description, transactionDate } = updated[index]!;
+    // Only what changed, so an edit made meanwhile in the app is kept.
+    const patch = Object.fromEntries(
+      Object.entries({ type, amount, accountId, categoryId, description, transactionDate }).filter(
+        ([key, value]) => value !== before[key as keyof StagedTransaction]
+      )
+    );
+    if (!(await updateTransaction(uid, id, patch))) {
+      return { understood: true, reply: { text: "🤷 That entry is no longer in your records, so I couldn't change it." } };
+    }
+  }
+  if (result.changed.length === 0) {
+    return { understood: true, reply: { text: problems || "👍 That entry already says so. Nothing to change." } };
+  }
+  await rememberSaved(uid, currency, updated);
+  const balance = await computeBalance(uid);
+  const parts = [
+    "✏️ *Done, I updated your saved entry.*",
+    result.changed.map((change) => `• ${change.text}`).join("\n"),
+    problems,
+    `${formatEntries(updated, currency)}\n\n💰 *Updated Balance:* ${formatMoney(balance, currency)}`
+  ];
+  return { understood: true, reply: { text: parts.filter(Boolean).join("\n\n") } };
+}
+
 /** Listen to a voice note, then act on it as if the user had typed it. */
 async function handleVoiceNote(
   from: string,
@@ -208,6 +290,12 @@ async function handleVoiceNote(
   // Show what was heard, so a misheard amount is easy to spot before saving.
   const plain = note.transcript.replace(/[*_~`]/g, "");
   const heading = `🎙️ I heard: "${plain.length > 300 ? `${plain.slice(0, 300)}…` : plain}"`;
+
+  // "Use my savings account" is about the entry just shown, whatever else it sounds like.
+  if ((!note.command || note.command === "edit") && !matchSmallTalk(note.transcript)) {
+    const { reply } = await handleFollowUp(uid, currency, note.transcript, await getPendingConfirmation(uid));
+    if (reply) return { ...reply, text: `${heading}\n\n${reply.text}` };
+  }
 
   if (note.transactions.length > 0) {
     const replaced = !!(await getPendingConfirmation(uid));
@@ -239,9 +327,9 @@ async function askToConfirm(
   uid: string,
   currency: string,
   commands: LogCommand[],
-  options: { heading?: string; replaced?: boolean } = {}
+  options: { heading?: string; replaced?: boolean; keep?: StagedTransaction[] } = {}
 ): Promise<BotReply> {
-  const transactions = await stageTransactions(uid, currency, commands);
+  const transactions = [...(options.keep ?? []), ...(await stageTransactions(uid, currency, commands))];
   const session = { transactions, currency, createdAt: Date.now() };
   await setPendingConfirmation(uid, session);
   const prompt = formatConfirmationPrompt(transactions, currency, { replaced: options.replaced });
@@ -258,7 +346,7 @@ export function toLogCommand(entry: ParsedTextTransaction): LogCommand {
     amount: entry.amount,
     categoryId: entry.categoryId,
     categoryToken: entry.categoryWord,
-    accountHint: null,
+    accountHint: entry.account ?? null,
     transactionDate: entry.date ? `${entry.date}T12:00:00.000Z` : new Date().toISOString(),
     description: entry.note
   };

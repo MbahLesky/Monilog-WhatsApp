@@ -19,6 +19,8 @@ export interface ParsedTextTransaction {
   note: string;
   /** YYYY-MM-DD when the user named another day ("yesterday"), else null. */
   date: string | null;
+  /** The account the user named ("savings"), if any. */
+  account?: string | null;
 }
 
 const CATEGORY_LIST = CATEGORY_SEEDS.map((c) => `${c.id} (${c.type}: ${c.name})`).join("\n");
@@ -31,6 +33,10 @@ function parseJsonReply(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function shortText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 120) : null;
 }
 
 /** Keep only well-formed entries; Gemini output is never trusted blindly. */
@@ -57,7 +63,8 @@ export function sanitizeTextTransactions(data: unknown): ParsedTextTransaction[]
       categoryId,
       categoryWord: typeof item.categoryWord === "string" && item.categoryWord ? item.categoryWord : null,
       note: typeof item.note === "string" ? item.note.slice(0, 120) : "",
-      date
+      date,
+      ...(shortText(item.account) ? { account: shortText(item.account) } : {})
     });
   }
   return out;
@@ -74,7 +81,8 @@ Extract every money movement:
 ${CATEGORY_LIST}
 - "categoryWord": the word the user used for the category (e.g. "transport", "business"), or null.
 - "note": a short description in the user's words, or "".
-- "date": YYYY-MM-DD only if the user names another day (e.g. yesterday), else null.`;
+- "date": YYYY-MM-DD only if the user names another day (e.g. yesterday), else null.
+- "account": the account the user says the money came from or went to (e.g. "savings", "cash", "MTN MoMo"), else null. Buying MTN or Orange airtime does not name an account.`;
 }
 
 /**
@@ -96,7 +104,7 @@ ${extractionRules(now)}
 
 If the message is a question, greeting or anything that is not a transaction, return {"transactions": []}.
 Return strictly valid JSON and nothing else:
-{"transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null}]}
+{"transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null, "account": null}]}
 
 Message:
 """${text.slice(0, 1000)}"""`;
@@ -170,7 +178,7 @@ If the note contains no transaction but asks for one of these, set "command" to 
 - "undo" (delete the last entry) or "edit" (change the last entry)
 
 Return strictly valid JSON and nothing else:
-{"transcript": "...", "command": null, "transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null}]}`;
+{"transcript": "...", "command": null, "transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null, "account": null}]}`;
 
   try {
     const response = await client.models.generateContent({
@@ -232,13 +240,14 @@ ${CATEGORY_LIST}
 - "categoryWord": one word for the category, or null.
 - "note": the shop or person's name and what was bought, in under 8 words.
 - "date": the date on the receipt as YYYY-MM-DD (written day first, e.g. 05/12/2026 is 5 December), or null if it is missing or unclear.
+- "account": the account the user names in the caption (e.g. "savings"), else null. Never take it from the photo.
 "currency": the 3-letter code of the currency shown (FCFA and CFA are XAF), or null if none is shown.
 
 If there is no receipt or payment, or the total can't be read, return {"transactions": [], "currency": null}. Never guess an amount.
-The user may add a caption; use it only to choose the type, category and note${caption ? `:\n"""${caption.slice(0, 500)}"""` : "."}
+The user may add a caption; use it only to choose the type, category, note and account${caption ? `:\n"""${caption.slice(0, 500)}"""` : "."}
 
 Return strictly valid JSON and nothing else:
-{"transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null}], "currency": "XAF"}`;
+{"transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null, "account": null}], "currency": "XAF"}`;
 
   try {
     const response = await client.models.generateContent({
@@ -251,6 +260,127 @@ Return strictly valid JSON and nothing else:
     return sanitizeReceipt(parseJsonReply(response.text || ""), now);
   } catch (error) {
     console.error("Gemini receipt parsing failed:", error);
+    return null;
+  }
+}
+
+/** What the bot last showed the user, given to Gemini so it can tell what a reply refers to. */
+export interface FollowUpContext {
+  /** True when the entries are already saved, false while they wait for YES. */
+  saved: boolean;
+  entries: { type: string; amount: number; account: string; category: string; note: string; date: string }[];
+  accounts: string[];
+  categories: string[];
+}
+
+/** A correction to one entry (counted from 1), or to all of them when entry is null. */
+export interface EntryChange {
+  entry: number | null;
+  type?: "expense" | "income";
+  amount?: number;
+  account?: string;
+  category?: string;
+  note?: string;
+  date?: string;
+}
+
+export interface ParsedFollowUp {
+  intent: "change" | "add" | "new" | "other";
+  changes: EntryChange[];
+  transactions: ParsedTextTransaction[];
+}
+
+/** Validate Gemini's answer for a follow-up message; null when it is unusable. */
+export function sanitizeFollowUp(data: unknown, entryCount: number, now = new Date()): ParsedFollowUp | null {
+  if (!data || typeof data !== "object") return null;
+  const raw = data as { intent?: unknown; changes?: unknown };
+  const transactions = sanitizeTextTransactions(data);
+  const changes: EntryChange[] = [];
+  const today = now.toISOString().slice(0, 10);
+
+  for (const value of Array.isArray(raw.changes) ? raw.changes : []) {
+    const item = (value ?? {}) as Record<string, unknown>;
+    const entry = item.entry == null ? null : Number(item.entry);
+    // An entry that isn't on the list must not turn into a change to all of them.
+    if (entry !== null && !(Number.isInteger(entry) && entry >= 1 && entry <= entryCount)) continue;
+
+    const change: EntryChange = { entry };
+    if (item.type === "expense" || item.type === "income") change.type = item.type;
+    const amount = Number(item.amount);
+    if (item.amount != null && Number.isFinite(amount) && amount > 0) change.amount = Math.round(amount * 100) / 100;
+    const account = shortText(item.account);
+    if (account) change.account = account;
+    const category = shortText(item.category);
+    if (category) change.category = category;
+    const note = shortText(item.note);
+    if (note) change.note = note;
+    const date = shortText(item.date);
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && date <= today) change.date = date;
+    if (Object.keys(change).length > 1) changes.push(change);
+  }
+
+  if (raw.intent === "change" && changes.length > 0) return { intent: "change", changes, transactions: [] };
+  if ((raw.intent === "add" || raw.intent === "new") && transactions.length > 0) {
+    return { intent: raw.intent, changes: [], transactions };
+  }
+  return { intent: "other", changes: [], transactions: [] };
+}
+
+/**
+ * Uses Gemini to read a message sent right after the bot showed some entries:
+ * a correction to them ("use my savings account"), one more entry, or something
+ * new. Returns null when Gemini is not configured or fails.
+ */
+export async function parseFollowUp(
+  text: string,
+  context: FollowUpContext,
+  now = new Date()
+): Promise<ParsedFollowUp | null> {
+  const client = getClient();
+  if (!client) return null;
+
+  const prompt = `You read messages sent to Moniilog, a personal money tracker used in Cameroon (currency usually XAF / FCFA / francs).
+The message may be English, French, Pidgin or a mix.
+Moniilog has just shown the user these entries, which are ${context.saved ? "now saved" : "waiting for the user to say yes"}:
+${context.entries.map((entry, index) => `${index + 1}. ${JSON.stringify(entry)}`).join("\n")}
+
+The user's accounts: ${JSON.stringify(context.accounts)}
+The user's categories: ${JSON.stringify(context.categories)}
+
+Decide the "intent" of the user's next message:
+- "change": it corrects or completes the entries above (e.g. "use my savings account instead", "it was yesterday", "add description: lunch with Paul", "the amount is 6,000", "put it under transport").
+- "add": it asks to put one more entry together with the ones above (e.g. "also 500 for taxi", "add 1,000 for water").
+- "new": it tells of other money spent or received, on its own (e.g. "I spent 2,000 on taxi"), even if it names an account or a date.
+- "other": anything else, such as a question or a greeting.
+A message with its own amount and its own purpose is "new" or "add", not "change".
+
+For "change", fill "changes" with one item per entry to change, holding only the fields the user wants changed:
+- "entry": the number of the entry above, or null when it applies to all of them.
+- "account": the matching name from the user's accounts, copied exactly; if none matches, the user's own word.
+- "date": YYYY-MM-DD. A day without a year is the most recent one, never in the future.
+- "note": the new description, in the user's words.
+- "amount": the new amount as a plain number.
+- "category": the matching name from the user's categories, copied exactly; if none matches, the user's own word.
+- "type": "expense" or "income".
+
+For "add" and "new", fill "transactions" instead. ${extractionRules(now)}
+
+Return strictly valid JSON and nothing else:
+{"intent": "change", "changes": [{"entry": null, "account": "Savings"}], "transactions": []}
+or {"intent": "new", "changes": [], "transactions": [{"type": "expense", "amount": 500, "categoryId": "...", "categoryWord": "...", "note": "...", "date": null, "account": null}]}
+
+Message:
+"""${text.slice(0, 1000)}"""`;
+
+  try {
+    const response = await client.models.generateContent({
+      model: config.geminiModel,
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: { responseMimeType: "application/json", temperature: 0 }
+    });
+    return sanitizeFollowUp(parseJsonReply(response.text || ""), context.entries.length, now);
+  } catch (error) {
+    console.error("Gemini follow-up parsing failed:", error);
     return null;
   }
 }
