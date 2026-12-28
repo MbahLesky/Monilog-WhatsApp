@@ -15,6 +15,25 @@ export interface StagedTransaction {
   categoryName: string;
   description: string;
   transactionDate: string;
+  /** Ledger ID of a Mobile Money payment (see momoLedgerId). */
+  momoId?: string;
+  /** This entry is the fee of a Mobile Money payment. */
+  momoFee?: boolean;
+}
+
+/** Cash taken out of, or put into, a Mobile Money account: the user still has the money. */
+export interface StagedTransfer {
+  momoId: string;
+  amount: number;
+  fee: number;
+  fromAccountId: string;
+  fromAccountName: string;
+  toAccountId: string;
+  toAccountName: string;
+  description: string;
+  date: string;
+  /** A deposit may also be money someone else sent through an agent. */
+  maybeIncome?: boolean;
 }
 
 /** An entry already in the ledger. */
@@ -25,6 +44,8 @@ export interface SavedEntry extends StagedTransaction {
 export interface PendingConfirmation {
   /** Entries waiting for YES; empty once they are saved. */
   transactions: StagedTransaction[];
+  /** Withdrawals and deposits waiting for the same YES. */
+  transfers?: StagedTransfer[];
   /** What the last YES saved, so "use my savings account" still works after it. */
   saved?: SavedEntry[];
   currency: string;
@@ -166,18 +187,30 @@ export function isCancelToken(text: string): boolean {
   return CANCEL_TOKENS.has(norm);
 }
 
+export const pendingCount = (session: PendingConfirmation): number =>
+  session.transactions.length + (session.transfers?.length ?? 0);
+
+/** True when the bot has asked whether a deposit came from someone else. */
+export const asksAboutDeposit = (session: PendingConfirmation): boolean =>
+  !!session.transfers?.some((transfer) => transfer.maybeIncome);
+
 /** Yes/No buttons tied to one pending entry through its creation time. */
 export function yesNoButtons(session: PendingConfirmation): ReplyButton[] {
   return [
     { id: `confirm:yes:${session.createdAt}`, title: "✅ Yes, save" },
+    ...(asksAboutDeposit(session)
+      ? [{ id: `confirm:received:${session.createdAt}`, title: "🎁 Someone sent it" }]
+      : []),
     { id: `confirm:no:${session.createdAt}`, title: "❌ No, discard" }
   ];
 }
 
-export function parseDecisionButton(id: string): { decision: "yes" | "no"; createdAt: number } | null {
-  const match = id.match(/^confirm:(yes|no):(\d+)$/);
+export type Decision = "yes" | "no" | "received";
+
+export function parseDecisionButton(id: string): { decision: Decision; createdAt: number } | null {
+  const match = id.match(/^confirm:(yes|no|received):(\d+)$/);
   if (!match) return null;
-  return { decision: match[1] as "yes" | "no", createdAt: Number(match[2]) };
+  return { decision: match[1] as Decision, createdAt: Number(match[2]) };
 }
 
 export async function stageTransactions(
@@ -243,11 +276,25 @@ export function formatEntries(transactions: StagedTransaction[], currency: strin
   return lines.join("\n");
 }
 
+function formatTransfers(transfers: StagedTransfer[], currency: string): string {
+  return transfers
+    .map((transfer) => {
+      const day = formatDateLabel(transfer.date);
+      return (
+        `🔁 ${formatMoney(transfer.amount, currency)} · *${transfer.fromAccountName}* to *${transfer.toAccountName}*` +
+        (transfer.fee > 0 ? `\n🔴 -${formatMoney(transfer.fee, currency)} · Fee` : "") +
+        (day === "today" ? "" : `\n🗓 ${day}`)
+      );
+    })
+    .join("\n");
+}
+
 export function formatConfirmationPrompt(
   transactions: StagedTransaction[],
   currency: string,
-  options?: { replaced?: boolean }
+  options?: { replaced?: boolean; transfers?: StagedTransfer[] }
 ): string {
+  const transfers = options?.transfers ?? [];
   const count = transactions.length;
   let totalIncome = 0;
   let totalExpense = 0;
@@ -282,33 +329,39 @@ export function formatConfirmationPrompt(
     additionsSummary = `\n━━━━━━━━━━━━━━━\n${label}: *${sign}${formatMoney(tx.amount, currency)}*\n━━━━━━━━━━━━━━━`;
   }
 
+  const total = count + transfers.length;
   const title =
-    count > 1 ? `📋 *Confirm ${count} Transactions*` : `📋 *Confirm Transaction*`;
+    total > 1 ? `📋 *Confirm ${total} Transactions*` : `📋 *Confirm Transaction*`;
   const replacedNotice = options?.replaced ? `\n_(Replaced previous unconfirmed entry)_\n` : `\n`;
 
   return (
     `${title}${replacedNotice}\n` +
-    formatEntries(transactions, currency) +
+    [formatEntries(transactions, currency), formatTransfers(transfers, currency)].filter(Boolean).join("\n") +
     `\n` +
     additionsSummary +
     `\n\nReply *YES* (or *1*) to save.` +
     `\nReply *NO* (or *cancel*) to discard.` +
-    `\n\n✏️ Something to change? Just tell me, like "use my savings account" or "it was yesterday".`
+    (count === 0
+      ? ""
+      : transactions.some((tx) => tx.momoId)
+        ? `\n\n✏️ What was it for? Just tell me, like "it was for food".`
+        : `\n\n✏️ Something to change? Just tell me, like "use my savings account" or "it was yesterday".`)
   );
 }
 
 export function formatExecutedSummary(
   transactions: StagedTransaction[],
   currency: string,
-  newBalance: number
+  newBalance: number,
+  transfers: StagedTransfer[] = []
 ): string {
-  const count = transactions.length;
+  const count = transactions.length + transfers.length;
   const heading =
     count > 1 ? `✅ *${count} Transactions Saved!*` : `✅ *Transaction Saved!*`;
 
   return (
     `${heading}\n\n` +
-    formatEntries(transactions, currency) +
+    [formatEntries(transactions, currency), formatTransfers(transfers, currency)].filter(Boolean).join("\n") +
     `\n\n💰 *Updated Balance:* ${formatMoney(newBalance, currency)}`
   );
 }
