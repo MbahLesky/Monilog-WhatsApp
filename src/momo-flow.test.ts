@@ -183,7 +183,8 @@ describe("Mobile Money SMS on WhatsApp", () => {
     ["Login code", "never share"],
     ["Failed payment", "did not go through"],
     ["Unknown wording", "can't read this kind"],
-    ["Airtime received is not money", "not a payment to record"]
+    ["Airtime received is not money", "only a notice"],
+    ["MTN short notice before the full SMS", "only a notice"]
   ])("%s: explains and keeps it from Gemini", async (name, words) => {
     expect((await say(sms(name))).text).toContain(words);
     expect(parseTextTransactions).not.toHaveBeenCalled();

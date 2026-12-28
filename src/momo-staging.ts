@@ -151,7 +151,7 @@ export async function stageMomo(
 const NOTES: Record<Exclude<MomoReading["status"], "ok">, string> = {
   code: "🔒 That looks like a secret code. Please never share it, not even with me. I did not save anything from it.",
   failed: "🚫 That payment did not go through, so there is nothing to save.",
-  info: "ℹ️ That message is not a payment to record. If another SMS follows, send me that one.",
+  info: "ℹ️ That message is only a notice, so I saved nothing. If a longer SMS about the payment follows, send me that one.",
   unknown:
     '🤔 This looks like a Mobile Money message, but I can\'t read this kind yet. Just tell me about it, like "I spent 2,000 on food".'
 };

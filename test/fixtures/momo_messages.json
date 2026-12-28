@@ -99,12 +99,69 @@
     "text": "Transfert d argent de 5000 FCFA recu du +15550000020 (Canada) le 2026-02-03 22:17:04. Nouveau solde OM : 13024.83 FCFA, Frais : 0 FCFA, ID : ed2e3a20 Orange Money vous remercie",
     "expected": { "operator": "orange", "ref": "ED2E3A20", "kind": "in", "amount": 5000, "fee": 0, "who": "", "airtime": false, "date": "2026-02-03T21:17:04.000Z" }
   },
-  { "name": "Airtime received is not money", "text": "Yello vous avez recu 2000 XAF airtime de 237650000021-TEST TELECOM avec transaction Id: 13620000021.", "status": "info" },
-  { "name": "First notice before the final SMS", "text": "Transfert de 237650000022 PAUL TEST vers 237670000022 ATTENDEZ LE SMS FINAL reussi. ID transaction: 4790000000000000022, Montant: 5000 FCFA, Nouveau solde: 100 FCFA.", "status": "info" },
-  { "name": "Login code", "text": "<#> Y'ello. Please enter the following code :0000 to complete your login. Be careful, do not share with anyone.", "status": "code" },
-  { "name": "Unclear cancelled payment", "text": "Paiement de WAS CANCELED en succes par 237680000024. ID transaction: 11320000024, Montant: 50 FCFA, Nouveau solde: 7043 FCFA.", "status": "unknown" },
-  { "name": "Failed payment", "text": "Votre transfert de 5000 FCFA a echoue. Transaction Id: 14560000025. Nouveau solde: 100 FCFA.", "status": "failed" },
-  { "name": "Unknown wording", "text": "Current balance: 17 FCFA. Transaction ID: 14560000026.", "status": "unknown" },
-  { "name": "A normal chat message", "text": "I sent 5000 FCFA to Paul with mobile money", "status": null },
-  { "name": "A sentence about a code", "text": "I paid 500 for the bus", "status": null }
+  {
+    "name": "Airtime received is not money",
+    "text": "Yello vous avez recu 2000 XAF airtime de 237650000021-TEST TELECOM avec transaction Id: 13620000021.",
+    "status": "info"
+  },
+  {
+    "name": "First notice before the final SMS",
+    "text": "Transfert de 237650000022 PAUL TEST vers 237670000022 ATTENDEZ LE SMS FINAL reussi. ID transaction: 4790000000000000022, Montant: 5000 FCFA, Nouveau solde: 100 FCFA.",
+    "status": "info"
+  },
+  {
+    "name": "Login code",
+    "text": "<#> Y'ello. Please enter the following code :0000 to complete your login. Be careful, do not share with anyone.",
+    "status": "code"
+  },
+  {
+    "name": "Unclear cancelled payment",
+    "text": "Paiement de WAS CANCELED en succes par 237680000024. ID transaction: 11320000024, Montant: 50 FCFA, Nouveau solde: 7043 FCFA.",
+    "status": "unknown"
+  },
+  {
+    "name": "Failed payment",
+    "text": "Votre transfert de 5000 FCFA a echoue. Transaction Id: 14560000025. Nouveau solde: 100 FCFA.",
+    "status": "failed"
+  },
+  {
+    "name": "Unknown wording",
+    "text": "Current balance: 17 FCFA. Transaction ID: 14560000026.",
+    "status": "unknown"
+  },
+  {
+    "name": "A normal chat message",
+    "text": "I sent 5000 FCFA to Paul with mobile money",
+    "status": null
+  },
+  {
+    "name": "A sentence about a code",
+    "text": "I paid 500 for the bus",
+    "status": null
+  },
+  {
+    "name": "MTN bundle after an advert",
+    "text": "Make a MoMo transaction of at least 5,237F and stand a chance to WIN BIG: Laptop, lifetime Internet, 25,000F shopping vouchers, and more! That's not all: Enjoy MORE Data & Voice Bonuses with TOP DEALS+ EXCLUSIVELY on the New MoMo App. Download here: link.mtn.cm/NewMoMoAppRef.\nA transaction of 700 XAF by MTNC BUNDLES_FORFAITS (MTN_Bundles) on your mobile money account successfully completed at 2026-12-02 08:15:30. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: . Your new balance:1300 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 20400000031. External Transaction Id: 9900000000000000031.",
+    "expected": { "operator": "mtn", "ref": "20400000031", "kind": "out", "amount": 700, "fee": 0, "who": "Mtnc Bundles Forfaits", "airtime": true, "date": "2026-12-02T07:15:30.000Z" }
+  },
+  {
+    "name": "MTN received, English",
+    "text": "You have received 4100 XAF from ANNA TEST ESSAI (237650000032) on your mobile money account at 2026-12-03 17:05:10. Message from sender: . Your new balance:5400 XAF. Financial Transaction Id: 20400000032.",
+    "expected": { "operator": "mtn", "ref": "20400000032", "kind": "in", "amount": 4100, "fee": 0, "who": "Anna Test Essai", "airtime": false, "date": "2026-12-03T16:05:10.000Z" }
+  },
+  {
+    "name": "MTN virtual card top up after an advert",
+    "text": "Make a MoMo transaction of at least 5,237F and stand a chance to WIN BIG: Laptop, lifetime Internet, 25,000F shopping vouchers, and more! That's not all: Enjoy MORE Data & Voice Bonuses with TOP DEALS+ EXCLUSIVELY on the New MoMo App. Download here: link.mtn.cm/NewMoMoAppRef.\nA transaction of 4200 XAF by Virtual Card By MoMo (Virtual_Card_By_MoMo) on your mobile money account successfully completed at 2026-12-05 10:20:20. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: Card top up. Your new balance:800 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 20400000033. External Transaction Id: 00000000-1111-4222-8333-000000000033.",
+    "expected": { "operator": "mtn", "ref": "20400000033", "kind": "out", "amount": 4200, "fee": 0, "who": "Virtual Card By Momo", "airtime": false, "date": "2026-12-05T09:20:20.000Z" }
+  },
+  {
+    "name": "MTN short notice before the full SMS",
+    "text": "From sendacknowledgement: DEBIT, 100000033 , Virtual Card By MoMo, 4200, 0, 2026-12-05 10:20:00.",
+    "status": "info"
+  },
+  {
+    "name": "MTN short notice pasted with the full SMS",
+    "text": "From sendacknowledgement: DEBIT, 100000033 , Virtual Card By MoMo, 4200, 0, 2026-12-05 10:20:00.\n\nMake a MoMo transaction of at least 5,237F and stand a chance to WIN BIG: Laptop, lifetime Internet, 25,000F shopping vouchers, and more! That's not all: Enjoy MORE Data & Voice Bonuses with TOP DEALS+ EXCLUSIVELY on the New MoMo App. Download here: link.mtn.cm/NewMoMoAppRef.\nA transaction of 4200 XAF by Virtual Card By MoMo (Virtual_Card_By_MoMo) on your mobile money account successfully completed at 2026-12-05 10:20:20. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: Card top up. Your new balance:800 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 20400000033. External Transaction Id: 00000000-1111-4222-8333-000000000033.",
+    "expected": { "operator": "mtn", "ref": "20400000033", "kind": "out", "amount": 4200, "fee": 0, "who": "Virtual Card By Momo", "airtime": false, "date": "2026-12-05T09:20:20.000Z" }
+  }
 ]

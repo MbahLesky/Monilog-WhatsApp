@@ -96,6 +96,8 @@ const LOOKS_LIKE_MOMO =
   /transaction ?id|id (de la )?transaction|(no|n°|reference|identifiant) de (la )?transaction|new balance|nouveau solde|solde de votre compte/i;
 const LOGIN_CODE = /(code (suivant|below)|following code|your (login |verification )?code|votre code).*(login|connexion|share|partage)/i;
 const FAILED = /\b(failed|unsuccessful|not successful|cancell?ed|declined|insufficient|insuffisant|echoue|echec|annulee?|rejetee?|n'a pas (pu|abouti|ete))\b/i;
+/** MTN's short notice, sent just before the full SMS and with another ID: saving both would count it twice. */
+const SHORT_NOTICE = /From sendacknowledgement: DEBIT.*?\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.?/gi;
 const AIRTIME = /airtime|bundle|forfait|recharge|credit de communication/i;
 
 /** Accents off, odd spaces and quotes evened out, on one line. */
@@ -149,7 +151,9 @@ const lastDigits = (phone: string): string => phone.replace(/\D/g, "").slice(-9)
  * `ownPhone` tells who sent an Orange transfer when it is the Orange number.
  */
 export function readMomoMessage(input: string, ownPhone = "", now = new Date()): MomoReading | null {
-  const text = flatten(input);
+  const whole = flatten(input);
+  const text = whole.replace(SHORT_NOTICE, "").trim();
+  if (!text && whole) return { status: "info" };
   if (LOGIN_CODE.test(text)) return { status: "code" };
   if (!LOOKS_LIKE_MOMO.test(text)) return null;
   if (/attendez le sms final|recu [\d ,.]+ ?(XAF|FCFA) (d')?airtime|received [\d ,.]+ ?(XAF|FCFA) airtime/i.test(text)) {
