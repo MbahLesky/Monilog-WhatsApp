@@ -139,6 +139,31 @@ describe("Mobile Money SMS on WhatsApp", () => {
     expect(vi.mocked(createTransaction).mock.calls.map(([, input]) => input.amount)).toEqual([500]);
   });
 
+  it("says so when the SMS does not show the withdrawal fee", async () => {
+    const reply = await say(sms("MTN cash withdrawal, no fee shown"));
+    expect(reply.text).toContain("6,000 FCFA · *Mobile Money* to *Cash*");
+    expect(reply.text).toContain("does not say what the withdrawal cost");
+  });
+
+  it("moves money to and from a MoMo card account", async () => {
+    const card = { id: "acc-card", name: "MoMo Virtual Card", type: "other", isDefault: false } as AccountDoc;
+    vi.mocked(getAccounts).mockResolvedValue([cash, card, momo]);
+    await say(sms("MTN virtual card top up after an advert"));
+    await say(sms("MTN virtual card money back"));
+    await say("yes");
+    expect(createTransaction).not.toHaveBeenCalled();
+    expect(vi.mocked(createTransfer).mock.calls.map(([, input]) => [input.fromAccountId, input.toAccountId])).toEqual([
+      ["acc-momo", "acc-card"],
+      ["acc-card", "acc-momo"]
+    ]);
+  });
+
+  it("explains MoMo card payments when there is no card account", async () => {
+    const reply = await say(sms("MTN virtual card top up after an advert"));
+    expect(reply.text).toContain('called "Virtual Card"');
+    expect(reply.text).toContain("-4,200 FCFA");
+  });
+
   it("lets a deposit be money someone else sent", async () => {
     const reply = await say(sms("Orange cash deposit"));
     expect(reply.buttons).toHaveLength(3);

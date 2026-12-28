@@ -15,7 +15,8 @@ export interface MomoMessage {
   ref: string;
   kind: MomoKind;
   amount: number;
-  fee: number;
+  /** Null when the message doesn't say. */
+  fee: number | null;
   /** Who the money went to or came from; empty when the message doesn't say. */
   who: string;
   airtime: boolean;
@@ -63,7 +64,7 @@ const RULES = [
   rule("in", `Vous avez recu ${AMOUNT} de ${WHO} sur votre compte mobile money`),
   rule("in", `(?<who>[^.]+?) a effectue un remboursement de ${AMOUNT} dans votre compte`),
   rule("cash_out", `via agent: ${WHO},? withdrawn ${AMOUNT} from your mobile money account`),
-  rule("cash_out", `You have withdrawn ${AMOUNT} from your mobile money account`),
+  rule("cash_out", `You have withdrawn ${AMOUNT} from your mobile money account(?: at (?:${WHO} )?on ${WHEN})?`),
   rule("cash_out", `le retrait de ${AMOUNT} de votre compte mobile money,? chez ${WHO} le ${WHEN}`),
   // Orange Money
   rule("out", `Paiement de ${WHO} (?:reussi|en succes) +par .*?Montant ?: ?${AMOUNT}`),
@@ -93,7 +94,7 @@ const FEE = new RegExp(
 const ORANGE_REF = /^[A-Z]{2}(\d\d)(\d\d)(\d\d)\.(\d\d)(\d\d)\./;
 
 const LOOKS_LIKE_MOMO =
-  /transaction ?id|id (de la )?transaction|(no|n°|reference|identifiant) de (la )?transaction|new balance|nouveau solde|solde de votre compte/i;
+  /transaction ?id|id (de la )?transaction|(no|n°|reference|identifiant) de (la )?transaction|new balance|nouveau solde|solde de votre compte|the transaction with amount/i;
 const LOGIN_CODE = /(code (suivant|below)|following code|your (login |verification )?code|votre code).*(login|connexion|share|partage)/i;
 const FAILED = /\b(failed|unsuccessful|not successful|cancell?ed|declined|insufficient|insuffisant|echoue|echec|annulee?|rejetee?|n'a pas (pu|abouti|ete))\b/i;
 /** MTN's short notice, sent just before the full SMS and with another ID: saving both would count it twice. */
@@ -203,7 +204,7 @@ export function readMomoMessage(input: string, ownPhone = "", now = new Date()):
       ref: ref.toUpperCase(),
       kind,
       amount,
-      fee: fee ? parseMomoAmount(fee) : 0,
+      fee: fee ? parseMomoAmount(fee) : null,
       who: cleanName(who),
       airtime,
       date
@@ -229,6 +230,9 @@ export function readMomoMessages(input: string, ownPhone = "", now = new Date())
   const reading = readMomoMessage(input, ownPhone, now);
   return reading ? [reading] : [];
 }
+
+/** Moving money to or from the person's own MoMo card is not spending or income. */
+export const isMomoCard = (message: MomoMessage): boolean => /^virtual card\b/i.test(message.who);
 
 export const MOMO_NAMES: Record<MomoOperator, string> = { mtn: "MTN MoMo", orange: "Orange Money" };
 

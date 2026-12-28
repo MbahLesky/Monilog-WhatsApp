@@ -62,12 +62,12 @@
   {
     "name": "Orange merchant payment",
     "text": "Paiement de TEST MARKET Caisse 8 reussi par 690000013 PAUL TEST. ID transaction:MP261218.1859.C89813, Montant:80000 FCFA. Solde: 56930.58 FCFA.",
-    "expected": { "operator": "orange", "ref": "MP261218.1859.C89813", "kind": "out", "amount": 80000, "fee": 0, "who": "Test Market Caisse 8", "airtime": false, "date": "2026-12-18T17:59:00.000Z" }
+    "expected": { "operator": "orange", "ref": "MP261218.1859.C89813", "kind": "out", "amount": 80000, "fee": null, "who": "Test Market Caisse 8", "airtime": false, "date": "2026-12-18T17:59:00.000Z" }
   },
   {
     "name": "Orange bundle",
     "text": "Paiement de Forfaits 3jours en succes  par 690000014. ID transaction: MP260416.0935.D57314, Montant: 300 FCFA. Nouveau solde: NA FCFA.",
-    "expected": { "operator": "orange", "ref": "MP260416.0935.D57314", "kind": "out", "amount": 300, "fee": 0, "who": "Forfaits 3Jours", "airtime": true, "date": "2026-04-16T08:35:00.000Z" }
+    "expected": { "operator": "orange", "ref": "MP260416.0935.D57314", "kind": "out", "amount": 300, "fee": null, "who": "Forfaits 3Jours", "airtime": true, "date": "2026-04-16T08:35:00.000Z" }
   },
   {
     "name": "Orange merchant payment with fee",
@@ -92,7 +92,7 @@
   {
     "name": "Orange received, short wording",
     "text": "Vous avez recu avec succes 20000 FCFA de 943500. Votre nouveau solde est de 20452,67 FCFA, Reference de transaction: CI260314.1545.B87119 Orange Money vous remercie.",
-    "expected": { "operator": "orange", "ref": "CI260314.1545.B87119", "kind": "in", "amount": 20000, "fee": 0, "who": "", "airtime": false, "date": "2026-03-14T14:45:00.000Z" }
+    "expected": { "operator": "orange", "ref": "CI260314.1545.B87119", "kind": "in", "amount": 20000, "fee": null, "who": "", "airtime": false, "date": "2026-03-14T14:45:00.000Z" }
   },
   {
     "name": "Orange received from abroad",
@@ -147,7 +147,7 @@
   {
     "name": "MTN received, English",
     "text": "You have received 4100 XAF from ANNA TEST ESSAI (237650000032) on your mobile money account at 2026-12-03 17:05:10. Message from sender: . Your new balance:5400 XAF. Financial Transaction Id: 20400000032.",
-    "expected": { "operator": "mtn", "ref": "20400000032", "kind": "in", "amount": 4100, "fee": 0, "who": "Anna Test Essai", "airtime": false, "date": "2026-12-03T16:05:10.000Z" }
+    "expected": { "operator": "mtn", "ref": "20400000032", "kind": "in", "amount": 4100, "fee": null, "who": "Anna Test Essai", "airtime": false, "date": "2026-12-03T16:05:10.000Z" }
   },
   {
     "name": "MTN virtual card top up after an advert",
@@ -163,5 +163,30 @@
     "name": "MTN short notice pasted with the full SMS",
     "text": "From sendacknowledgement: DEBIT, 100000033 , Virtual Card By MoMo, 4200, 0, 2026-12-05 10:20:00.\n\nMake a MoMo transaction of at least 5,237F and stand a chance to WIN BIG: Laptop, lifetime Internet, 25,000F shopping vouchers, and more! That's not all: Enjoy MORE Data & Voice Bonuses with TOP DEALS+ EXCLUSIVELY on the New MoMo App. Download here: link.mtn.cm/NewMoMoAppRef.\nA transaction of 4200 XAF by Virtual Card By MoMo (Virtual_Card_By_MoMo) on your mobile money account successfully completed at 2026-12-05 10:20:20. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: Card top up. Your new balance:800 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 20400000033. External Transaction Id: 00000000-1111-4222-8333-000000000033.",
     "expected": { "operator": "mtn", "ref": "20400000033", "kind": "out", "amount": 4200, "fee": 0, "who": "Virtual Card By Momo", "airtime": false, "date": "2026-12-05T09:20:20.000Z" }
+  },
+  {
+    "name": "MTN transfer sent after an advert",
+    "text": "Make a MoMo transaction of at least 5,237F and stand a chance to WIN BIG: Laptop, lifetime Internet, 25,000F shopping vouchers, and more! That's not all: Enjoy MORE Data & Voice Bonuses with TOP DEALS+ EXCLUSIVELY on the New MoMo App. Download here: link.mtn.cm/NewMoMoAppRef.\nYou have transferred 12000 XAF to PAUL TEST ESSAI NGU (237670000034) from your mobile money account 70000034 at 2026-12-08 14:20:39 FEES 30 FCFA. Your new balance: 970 XAF. Message from sender: 0000. Message to receiver: . Financial Transaction Id: 20300000034.",
+    "expected": { "operator": "mtn", "ref": "20300000034", "kind": "out", "amount": 12000, "fee": 30, "who": "Paul Test Essai Ngu", "airtime": false, "date": "2026-12-08T13:20:39.000Z" }
+  },
+  {
+    "name": "MTN cash withdrawal, no fee shown",
+    "text": "Receive 1GB FREE on your 1st Login and EVEN MORE Bonuses for your Data & Voice Bundles with TOP DEALS+ EXCLUSIVELY on NewMoMoApp. Download here link.mtn.cm/NewMoMoAppRef. You have withdrawn 6000 XAF from your mobile money account at AGENT TEST ESSAI on 2026-12-09 15:30:17. Your new balance:800 XAF. Financial Transaction Id: 20300000035.",
+    "expected": { "operator": "mtn", "ref": "20300000035", "kind": "cash_out", "amount": 6000, "fee": null, "who": "Agent Test Essai", "airtime": false, "date": "2026-12-09T14:30:17.000Z" }
+  },
+  {
+    "name": "MTN cash withdrawal without an agent name",
+    "text": "Receive 1GB FREE on your 1st Login and EVEN MORE Bonuses for your Data & Voice Bundles with TOP DEALS+ EXCLUSIVELY on NewMoMoApp. Download here link.mtn.cm/NewMoMoAppRef. You have withdrawn 4000 XAF from your mobile money account at  on 2026-12-10 11:05:36. Your new balance:50 XAF. Financial Transaction Id: 20300000036.",
+    "expected": { "operator": "mtn", "ref": "20300000036", "kind": "cash_out", "amount": 4000, "fee": null, "who": "", "airtime": false, "date": "2026-12-10T10:05:36.000Z" }
+  },
+  {
+    "name": "MTN virtual card money back",
+    "text": "You have received 4000 XAF from Virtual Card By MoMo (Virtual_Card_By_MoMo) on your mobile money account at 2026-12-10 10:55:51. Message from sender: Card offload. Your new balance:4060 XAF. Financial Transaction Id: 20300000037.",
+    "expected": { "operator": "mtn", "ref": "20300000037", "kind": "in", "amount": 4000, "fee": null, "who": "Virtual Card By Momo", "airtime": false, "date": "2026-12-10T09:55:51.000Z" }
+  },
+  {
+    "name": "MTN failed transaction notice",
+    "text": "Hello, the transaction with amount 900 XAF for MTNC AIRTIME has failed at 2026-12-11 08:00:00.",
+    "status": "failed"
   }
 ]

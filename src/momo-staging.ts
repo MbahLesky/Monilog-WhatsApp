@@ -1,12 +1,17 @@
 import type { PendingConfirmation, StagedTransaction, StagedTransfer } from "./confirmation.ts";
 import { categoryNameFor, findSavedIds, getAccounts, resolveAccount, resolveCategoryId } from "./ledger.ts";
-import { MOMO_NAMES, momoLedgerId, type MomoMessage, type MomoOperator, type MomoReading } from "./momo.ts";
+import { isMomoCard, MOMO_NAMES, momoLedgerId, type MomoMessage, type MomoOperator, type MomoReading } from "./momo.ts";
 import type { AccountDoc } from "./types.ts";
 
 const OPERATOR_WORDS: Record<MomoOperator, RegExp> = { mtn: /\b(mtn|momo)\b/i, orange: /\b(orange|om)\b/i };
 
+/** An account that stands for the MoMo card, such as "Virtual Card"; a bank card is something else. */
+const isCardAccount = (account: AccountDoc): boolean =>
+  /\b(card|carte)\b/i.test(account.name) && /\b(virtual|virtuelle|momo|mtn)\b/i.test(account.name);
+
 /** The user's account for this operator, or null when they have none. */
-export function findMomoAccount(accounts: AccountDoc[], operator: MomoOperator): AccountDoc | null {
+export function findMomoAccount(all: AccountDoc[], operator: MomoOperator): AccountDoc | null {
+  const accounts = all.filter((account) => !isCardAccount(account));
   const other = OPERATOR_WORDS[operator === "mtn" ? "orange" : "mtn"];
   return (
     accounts.find((account) => OPERATOR_WORDS[operator].test(account.name)) ??
@@ -76,7 +81,7 @@ export async function stageMomo(
       ...(own ? {} : { unknownAccount: label })
     };
     const fee = async (): Promise<StagedTransaction[]> => {
-      if (message.fee <= 0) return [];
+      if (!message.fee) return [];
       const categoryId = await resolveCategoryId(uid, {
         categoryId: "cat-exp-bills",
         categoryToken: null,
@@ -96,15 +101,19 @@ export async function stageMomo(
       ];
     };
 
-    if (isCash) {
-      const cash =
-        accounts.find((item) => item.type === "cash" && item.isDefault) ?? accounts.find((item) => item.type === "cash");
-      if (own && cash && cash.id !== own.id) {
-        const [from, to] = message.kind === "cash_out" ? [own, cash] : [cash, own];
+    const isCard = isMomoCard(message);
+    if (isCash || isCard) {
+      // The user's own money moving to or from cash, or their MoMo card.
+      const other = isCard
+        ? accounts.find(isCardAccount)
+        : (accounts.find((item) => item.type === "cash" && item.isDefault) ??
+          accounts.find((item) => item.type === "cash"));
+      if (own && other && other.id !== own.id) {
+        const [from, to] = message.kind === "cash_out" || message.kind === "out" ? [own, other] : [other, own];
         transfers.push({
           momoId: id,
           amount: message.amount,
-          fee: message.fee,
+          fee: message.fee ?? 0,
           fromAccountId: from.id,
           fromAccountName: from.name,
           toAccountId: to.id,
@@ -113,18 +122,28 @@ export async function stageMomo(
           date,
           ...(message.kind === "cash_in" ? { maybeIncome: true } : {})
         });
+        if (message.kind === "cash_out" && message.fee === null) {
+          notes.add(
+            `ℹ️ The SMS does not say what the withdrawal cost. If you paid a fee, tap *Yes* first, then tell me, like "I paid a 50 francs fee from ${own.name}".`
+          );
+        }
         continue;
       }
-      if (message.kind === "cash_out") {
+      if (isCard) {
+        notes.add(
+          '💳 This looks like your own money moving to or from your MoMo card. To stop it counting as spending or income, add an account called "Virtual Card" in the app, then send me the SMS again.'
+        );
+      } else if (message.kind === "cash_out") {
         // Cash and Mobile Money share one account here, so only the fee is spent.
         notes.add(
-          `💵 You took out cash, so you still have that money${message.fee > 0 ? " and I only count the fee" : " and there is nothing to record"}. ` +
+          `💵 You took out cash, so you still have that money${message.fee ? " and I only count the fee" : " and there is nothing to record"}. ` +
             `To follow ${label} apart from your cash, add an account called "${label}" in the app.`
         );
         transactions.push(...(await fee()));
         continue;
+      } else {
+        notes.add("💵 This is a deposit. If it was your own cash, tap *No*: you already have it in your records.");
       }
-      notes.add("💵 This is a deposit. If it was your own cash, tap *No*: you already have it in your records.");
     }
 
     const type = message.kind === "out" ? "expense" : "income";
