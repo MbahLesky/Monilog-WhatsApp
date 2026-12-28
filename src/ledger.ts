@@ -163,6 +163,8 @@ export async function findCategoryId(uid: string, word: string, type: Transactio
 }
 
 export interface CreateTransactionInput {
+  /** Set for Mobile Money payments, so the same SMS is never saved twice. */
+  id?: string;
   type: TransactionType;
   amount: number;
   accountId: string;
@@ -177,18 +179,22 @@ export async function createTransaction(
 ): Promise<TransactionDoc> {
   const amountMinor = Math.round(input.amount * 100);
 
-  const { data, error } = await supabase
-    .from("transactions")
-    .insert({
-      user_id: uid,
-      account_id: input.accountId,
-      category_id: input.categoryId || null,
-      type: input.type,
-      amount_minor: amountMinor,
-      description: input.description,
-      affects_account_balance: true,
-      transaction_date: input.transactionDate
-    })
+  // A payment deleted earlier keeps its ID, so saving it again brings it back.
+  const row = {
+    user_id: uid,
+    account_id: input.accountId,
+    category_id: input.categoryId || null,
+    type: input.type,
+    amount_minor: amountMinor,
+    description: input.description,
+    affects_account_balance: true,
+    transaction_date: input.transactionDate
+  };
+  const table = supabase.from("transactions");
+
+  const { data, error } = await (input.id
+    ? table.upsert({ ...row, id: input.id, deleted_at: null, created_at: nowIso() }, { onConflict: "id,user_id" })
+    : table.insert(row))
     .select()
     .single();
 
@@ -210,6 +216,74 @@ export async function createTransaction(
     updatedAt: data.updated_at,
     deletedAt: data.deleted_at
   };
+}
+
+export interface CreateTransferInput {
+  id: string;
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  fee: number;
+  description: string;
+  date: string;
+}
+
+/** Move money between two of the user's accounts; the fee leaves the first one. */
+export async function createTransfer(uid: string, input: CreateTransferInput): Promise<void> {
+  const { error } = await supabase.from("transfers").upsert(
+    {
+      id: input.id,
+      user_id: uid,
+      from_account_id: input.fromAccountId,
+      to_account_id: input.toAccountId,
+      amount_minor: Math.round(input.amount * 100),
+      source_fee_minor: Math.round(input.fee * 100),
+      description: input.description,
+      transfer_date: input.date,
+      created_at: nowIso(),
+      deleted_at: null
+    },
+    { onConflict: "id,user_id" }
+  );
+  if (error) throw new Error(`Failed to create transfer: ${error.message}`);
+}
+
+/** Which of these Mobile Money IDs are already in the user's records. */
+export async function findSavedIds(uid: string, ids: string[]): Promise<Set<string>> {
+  const results = await Promise.all(
+    ["transactions", "transfers"].map((table) =>
+      supabase.from(table).select("id").eq("user_id", uid).in("id", ids).is("deleted_at", null)
+    )
+  );
+  const failed = results.find((result) => result.error);
+  if (failed) throw new Error(`Failed to look up saved payments: ${failed.error?.message}`);
+  return new Set(results.flatMap((result) => (result.data ?? []).map((row) => row.id as string)));
+}
+
+/** The last withdrawal or deposit saved from a Mobile Money SMS. */
+export async function getLastMomoTransfer(
+  uid: string
+): Promise<{ id: string; amount: number; createdAt: string } | null> {
+  const { data, error } = await supabase
+    .from("transfers")
+    .select("id, amount_minor, created_at")
+    .eq("user_id", uid)
+    .like("id", "momo-%")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return null;
+  return { id: data.id, amount: Number(data.amount_minor) / 100, createdAt: data.created_at };
+}
+
+export async function softDeleteTransfer(uid: string, id: string): Promise<void> {
+  const { error } = await supabase
+    .from("transfers")
+    .update({ deleted_at: nowIso() })
+    .eq("id", id)
+    .eq("user_id", uid);
+  if (error) throw new Error(`Failed to delete transfer: ${error.message}`);
 }
 
 export async function getLastTransaction(uid: string): Promise<TransactionDoc | null> {

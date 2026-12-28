@@ -20,7 +20,8 @@ export async function readFollowUp(
       amount: tx.amount,
       account: tx.accountName ?? "",
       category: tx.categoryName,
-      note: tx.description,
+      // Names from a Mobile Money SMS stay out of what is sent to Gemini.
+      note: tx.momoId ? "" : tx.description,
       date: tx.transactionDate.slice(0, 10)
     })),
     accounts: accounts.map((account) => account.name),
@@ -80,13 +81,16 @@ export async function applyChanges(
 
   for (const change of changes) {
     const targets = change.entry === null ? entries : entries.slice(change.entry - 1, change.entry);
+    // "It was for food" is about the payment, not about its Mobile Money fee.
+    const payments = targets.filter((tx) => !tx.momoFee);
+    const main = change.entry === null && payments.length > 0 ? payments : targets;
     const account = change.account ? findAccount(accounts, change.account) : null;
     if (change.account && !account) {
       const names = accounts.map((item) => `*${item.name}*`).join(", ");
       problems.add(`I couldn't find an account called "${change.account}". Your accounts are: ${names}.`);
     }
     // One amount for several entries is never what the user means.
-    const amount = targets.length === 1 ? change.amount : undefined;
+    const amount = main.length === 1 ? change.amount : undefined;
     if (change.amount !== undefined && amount === undefined) {
       problems.add('Which entry has the new amount? Tell me its number, like "number 2 is 6,000".');
     }
@@ -98,10 +102,11 @@ export async function applyChanges(
         tx.accountName = account.name;
         delete tx.unknownAccount;
       }
-      if (amount !== undefined) tx.amount = amount;
       if (change.date && change.date !== tx.transactionDate.slice(0, 10)) {
         tx.transactionDate = change.date === today ? new Date().toISOString() : `${change.date}T12:00:00.000Z`;
       }
+      if (!main.includes(tx)) continue;
+      if (amount !== undefined) tx.amount = amount;
       if (change.type && change.type !== tx.type) {
         // Categories belong to one type, so the old one no longer fits.
         tx.type = change.type;

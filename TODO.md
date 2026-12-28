@@ -19,6 +19,7 @@
 - ~~[x] **BOT-016:** Voice notes: download the audio from Meta, transcribe it with Gemini, show what was heard, and confirm before saving~~
 - ~~[x] **BOT-014:** Receipt photos: download the photo from Meta, read the total, shop and date with Gemini, and confirm before saving~~
 - ~~[x] **BOT-017:** Follow-up changes: while an entry waits for YES, or within an hour of saving it, "use my savings account", "it was yesterday" or "add description: lunch" (typed or spoken) changes that entry; the account is shown on every confirmation~~
+- ~~[x] **BOT-018:** Mobile Money SMS: read pasted or forwarded MTN MoMo and Orange Money messages with our own rules (never Gemini), confirm before saving, keep the fee apart, record withdrawals and deposits as moves between accounts, and use the transaction ID so a payment is never saved twice~~
 
 ---
 

@@ -6,11 +6,13 @@ import {
   computeSummary,
   createTransaction,
   getCategories,
+  getLastMomoTransfer,
   getLastTransaction,
   getRecentTransactions,
   resolveAccountId,
   resolveCategoryId,
   softDeleteTransaction,
+  softDeleteTransfer,
   updateTransaction
 } from "./ledger.ts";
 import { smallTalkReply } from "./smalltalk.ts";
@@ -196,10 +198,20 @@ async function handleRecent(uid: string, currency: string, command: RecentComman
 }
 
 async function handleDeleteLast(uid: string, currency: string): Promise<string> {
-  const last = await getLastTransaction(uid);
+  const [last, transfer] = await Promise.all([getLastTransaction(uid), getLastMomoTransfer(uid)]);
+  if (transfer && (!last || Date.parse(transfer.createdAt) > Date.parse(last.createdAt))) {
+    await softDeleteTransfer(uid, transfer.id);
+    const balance = await computeBalance(uid);
+    return (
+      `↩️ Removed the move of ${formatMoney(transfer.amount, currency)} between your accounts.\n` +
+      `💰 Balance: ${formatMoney(balance, currency)}`
+    );
+  }
   if (!last) return "🤷 Nothing to undo.";
 
   await softDeleteTransaction(uid, last.id);
+  // A Mobile Money payment goes together with its fee.
+  if (last.id.startsWith("momo-")) await softDeleteTransaction(uid, `${last.id}-fee`);
   const categoryName = await categoryNameFor(uid, last.categoryId);
   const balance = await computeBalance(uid);
   return (
@@ -250,7 +262,7 @@ async function handleEditLast(
 function helpText(): string {
   return (
     "👋 I am *Moniilog*, your money assistant. I help you keep track of your money.\n\n" +
-    "Just talk to me like you would to a friend. You can type, send a voice note, or send a photo of a receipt.\n\n" +
+    "Just talk to me like you would to a friend. You can type, send a voice note, send a photo of a receipt, or paste an MTN MoMo or Orange Money SMS.\n\n" +
     "*Tell me what you spent or received:*\n" +
     "• \"I spent 2,000 on taxi and 5,000 on food\"\n" +
     "• \"I received 50,000 for my salary\"\n\n" +

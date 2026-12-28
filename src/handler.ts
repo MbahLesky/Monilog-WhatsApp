@@ -2,7 +2,9 @@ import type { Buffer } from "node:buffer";
 import { executeCommand } from "./commands.ts";
 import { linkPhoneNumberWithCode, resolveUid, toE164 } from "./identity.ts";
 import { applyChanges, readFollowUp } from "./followup.ts";
-import { computeBalance, createTransaction, getCurrency, updateTransaction } from "./ledger.ts";
+import { computeBalance, createTransaction, createTransfer, getCurrency, updateTransaction } from "./ledger.ts";
+import { readMomoMessages } from "./momo.ts";
+import { depositsToIncome, stageMomo } from "./momo-staging.ts";
 import { parseMessage, parseMultiLineMessage } from "./parser.ts";
 import {
   parseReceiptPhoto,
@@ -11,6 +13,7 @@ import {
   type ParsedTextTransaction
 } from "./gemini.ts";
 import {
+  asksAboutDeposit,
   clearPendingConfirmation,
   formatConfirmationPrompt,
   formatEntries,
@@ -20,13 +23,15 @@ import {
   isCancelToken,
   isConfirmToken,
   parseDecisionButton,
+  pendingCount,
   rememberSaved,
   setPendingConfirmation,
   stageTransactions,
   yesNoButtons,
   type PendingConfirmation,
   type SavedEntry,
-  type StagedTransaction
+  type StagedTransaction,
+  type StagedTransfer
 } from "./confirmation.ts";
 import { matchSmallTalk, smallTalkReply } from "./smalltalk.ts";
 import { formatMoney } from "./format.ts";
@@ -86,13 +91,25 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
       };
     }
 
+    // Mobile Money SMS are read by our own rules only, and never reach Gemini.
+    const momo = tap ? [] : readMomoMessages(rawText, e164);
+    if (momo.length > 0) return await handleMomo(uid, currency, momo, pending);
+
     if (pending) {
       // 3a. User Confirmed
-      if (tap?.decision === "yes" || isConfirmToken(rawText)) {
+      const received =
+        asksAboutDeposit(pending) && (tap?.decision === "received" || /^(received|recu|reçu)$/i.test(rawText));
+      if (received || tap?.decision === "yes" || isConfirmToken(rawText)) {
+        const { transactions, transfers = [] } = received ? depositsToIncome(pending) : pending;
         await clearPendingConfirmation(uid);
         const saved: SavedEntry[] = [];
-        for (const tx of pending.transactions) {
+        // Fees go first, so "undo" and "edit" act on the payment itself.
+        const order = transactions.map((_, index) => index);
+        order.sort((a, b) => Number(!!transactions[b]!.momoFee) - Number(!!transactions[a]!.momoFee));
+        for (const index of order) {
+          const tx = transactions[index]!;
           const { id } = await createTransaction(uid, {
+            ...(tx.momoId ? { id: tx.momoId } : {}),
             type: tx.type,
             amount: tx.amount,
             accountId: tx.accountId,
@@ -100,11 +117,12 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
             description: tx.description,
             transactionDate: tx.transactionDate
           });
-          saved.push({ ...tx, id });
+          saved[index] = { ...tx, id };
         }
+        for (const transfer of transfers) await createTransfer(uid, { ...transfer, id: transfer.momoId });
         await rememberSaved(uid, currency, saved);
         const newBalance = await computeBalance(uid);
-        return { text: formatExecutedSummary(pending.transactions, currency, newBalance) };
+        return { text: formatExecutedSummary(transactions, currency, newBalance, transfers) };
       }
 
       // 3b. User Cancelled
@@ -122,7 +140,7 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
             `${queryResult}\n\n` +
             `━━━━━━━━━━━━━━━\n` +
             `📌 *Pending Confirmation:*\n` +
-            `You have ${pending.transactions.length} transaction(s) waiting to be saved.\n` +
+            `You have ${pendingCount(pending)} transaction(s) waiting to be saved.\n` +
             `Reply *YES* (or *1*) to save, or *NO* (or *cancel*) to discard.`,
           buttons: yesNoButtons(pending)
         };
@@ -162,7 +180,7 @@ export async function handleMessage(message: InboundMessage): Promise<BotReply> 
       return {
         text:
           `❓ *Confirmation Needed*\n\n` +
-          `You have ${pending.transactions.length} transaction(s) awaiting confirmation.\n\n` +
+          `You have ${pendingCount(pending)} transaction(s) awaiting confirmation.\n\n` +
           `• Reply *YES* (or *1*) to save.\n` +
           `• Reply *NO* (or *cancel*) to discard.\n` +
           `• Or tell me what to change, like "use my savings account" or "it was yesterday".`,
@@ -226,7 +244,7 @@ async function handleFollowUp(
 
   if (followUp.intent === "add" || followUp.intent === "new") {
     const commands = followUp.transactions.map(toLogCommand);
-    const keep = pending && followUp.intent === "add" ? pending.transactions : undefined;
+    const keep = pending && followUp.intent === "add" ? pending : undefined;
     return { understood: true, reply: await askToConfirm(uid, currency, commands, { replaced: !!pending && !keep, keep }) };
   }
   if (followUp.intent === "other") return { understood: true };
@@ -235,10 +253,10 @@ async function handleFollowUp(
   const problems = result.problems.map((problem) => `⚠️ ${problem}`).join("\n");
 
   if (pending) {
-    const session = { transactions: result.entries, currency, createdAt: Date.now() };
+    const session = { ...pending, transactions: result.entries, createdAt: Date.now() };
     await setPendingConfirmation(uid, session);
     const heading = result.changed.length > 0 ? "✏️ Okay, I changed that. Is it right now?" : "";
-    const parts = [heading, problems, formatConfirmationPrompt(session.transactions, currency)];
+    const parts = [heading, problems, formatConfirmationPrompt(session.transactions, currency, { transfers: session.transfers })];
     return { understood: true, reply: { text: parts.filter(Boolean).join("\n\n"), buttons: yesNoButtons(session) } };
   }
 
@@ -322,17 +340,58 @@ async function handleVoiceNote(
   return { ...reply, text: `${heading}\n\n${reply.text}` };
 }
 
+/** Show what the Mobile Money SMS say, and ask before saving. */
+async function handleMomo(
+  uid: string,
+  currency: string,
+  readings: ReturnType<typeof readMomoMessages>,
+  pending: PendingConfirmation | null
+): Promise<BotReply> {
+  const staged = await stageMomo(uid, readings, pending);
+  const notes = staged.notes.join("\n");
+  if (staged.transactions.length === 0 && staged.transfers.length === 0) return { text: notes };
+
+  // Several SMS are often forwarded one after the other: keep them together.
+  const keep = staged.addToPending && pending ? pending : undefined;
+  const heading = ["📲 Here is what I read on your Mobile Money message.", notes].filter(Boolean).join("\n");
+  return await hold(uid, currency, staged.transactions, {
+    heading,
+    transfers: staged.transfers,
+    keep,
+    replaced: !!pending && !keep
+  });
+}
+
 /** Hold the entries until the user says yes, and ask with Yes/No buttons. */
 async function askToConfirm(
   uid: string,
   currency: string,
   commands: LogCommand[],
-  options: { heading?: string; replaced?: boolean; keep?: StagedTransaction[] } = {}
+  options: HoldOptions = {}
 ): Promise<BotReply> {
-  const transactions = [...(options.keep ?? []), ...(await stageTransactions(uid, currency, commands))];
-  const session = { transactions, currency, createdAt: Date.now() };
+  return await hold(uid, currency, await stageTransactions(uid, currency, commands), options);
+}
+
+interface HoldOptions {
+  heading?: string;
+  replaced?: boolean;
+  /** What already waits for YES and should stay. */
+  keep?: PendingConfirmation;
+  transfers?: StagedTransfer[];
+}
+
+async function hold(
+  uid: string,
+  currency: string,
+  entries: StagedTransaction[],
+  options: HoldOptions
+): Promise<BotReply> {
+  const transactions = [...(options.keep?.transactions ?? []), ...entries];
+  const transfers = [...(options.keep?.transfers ?? []), ...(options.transfers ?? [])];
+  const session: PendingConfirmation = { transactions, currency, createdAt: Date.now() };
+  if (transfers.length > 0) session.transfers = transfers;
   await setPendingConfirmation(uid, session);
-  const prompt = formatConfirmationPrompt(transactions, currency, { replaced: options.replaced });
+  const prompt = formatConfirmationPrompt(transactions, currency, { replaced: options.replaced, transfers });
   return {
     text: options.heading ? `${options.heading}\n\n${prompt}` : prompt,
     buttons: yesNoButtons(session)
